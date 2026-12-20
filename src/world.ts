@@ -53,6 +53,8 @@ export class GameWorld {
   private weather: WeatherType = "clear";
   private physicsReady = false;
   private principalCaughtCooldown = 0;
+  private screwdriverCollected = false;
+  private lightingBucket = -1;
   private colliders: Rect[] = [];
   private waterNoise: DynamicTexture;
 
@@ -536,8 +538,8 @@ export class GameWorld {
       }
     };
     await Promise.all([
-      load("/assets/models/school-chair/","SchoolChair_01.gltf",new Vector3(-27,0.2,0.2),Math.PI,1),
-      load("/assets/models/school-desk/","SchoolDesk_01.gltf",new Vector3(-27,0,-2.5),Math.PI,1)
+      load(import.meta.env.BASE_URL + "assets/models/school-chair/","SchoolChair_01.gltf",new Vector3(-27,0.2,0.2),Math.PI,1),
+      load(import.meta.env.BASE_URL + "assets/models/school-desk/","SchoolDesk_01.gltf",new Vector3(-27,0,-2.5),Math.PI,1)
     ]);
   }
 
@@ -605,7 +607,8 @@ export class GameWorld {
     if(this.weatherParticles){
       this.weatherParticles.emitter=this.player;
     }
-    if(Math.floor(this.elapsed)%8===0) this.updateLighting();
+    const lightingBucket=Math.floor(this.elapsed/5);
+    if(lightingBucket!==this.lightingBucket){this.lightingBucket=lightingBucket;this.updateLighting();}
   }
 
   private updateLighting(): void {
@@ -621,6 +624,9 @@ export class GameWorld {
 
   setWeather(type: WeatherType): void {
     this.weather=type;
+    const wet = type==="rain" || type==="storm";
+    this.roadMaterial.roughness = wet ? 0.27 : (type==="snow" ? 0.62 : 0.93);
+    this.roadMaterial.metallic = wet ? 0.14 : 0;
     this.weatherParticles?.stop();
     this.weatherParticles?.dispose();
     this.weatherParticles=undefined;
@@ -708,7 +714,7 @@ export class GameWorld {
         best={kind:"npc",id:actor.id,name:actor.name,distance};
       }
     }
-    if(this.screwdriver.getChildMeshes().length){
+    if(!this.screwdriverCollected && this.screwdriver.getChildMeshes().length){
       const toolPosition=this.screwdriver.getChildMeshes()[0].getAbsolutePosition();
       const distance=Vector3.Distance(this.player.position,toolPosition);
       if(distance<2.7&&distance<bestDistance){
@@ -724,6 +730,7 @@ export class GameWorld {
   }
 
   hideScrewdriver(): void {
+    this.screwdriverCollected = true;
     this.screwdriver.getChildMeshes().forEach(mesh=>mesh.setEnabled(false));
   }
 
