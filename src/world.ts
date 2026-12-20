@@ -1,0 +1,759 @@
+import {
+  Scene, Vector2, Vector3, Color3, Color4, MeshBuilder, TransformNode, AbstractMesh,
+  PBRMaterial, StandardMaterial, HemisphericLight, DirectionalLight, ShadowGenerator,
+  FollowCamera, ParticleSystem, DynamicTexture, Texture, SceneLoader, Mesh
+} from "@babylonjs/core";
+import { WaterMaterial } from "@babylonjs/materials/water";
+import { HavokPlugin } from "@babylonjs/core/Physics/v2/Plugins/havokPlugin";
+import { PhysicsAggregate } from "@babylonjs/core/Physics/v2/physicsAggregate";
+import { PhysicsShapeType } from "@babylonjs/core/Physics/v2/IPhysicsEnginePlugin";
+import HavokPhysics from "@babylonjs/havok";
+import "@babylonjs/loaders/glTF";
+
+export type WeatherType = "clear" | "cloudy" | "rain" | "storm" | "fog" | "snow";
+export type ZoneId = "school" | "town" | "park";
+export interface MovementInput {
+  forward: boolean; back: boolean; left: boolean; right: boolean;
+  jump: boolean; sprint: boolean;
+}
+export type InteractionTarget =
+  | { kind: "npc"; id: string; name: string; distance: number }
+  | { kind: "screwdriver"; name: string; distance: number }
+  | { kind: "station"; name: string; distance: number }
+  | null;
+
+type Actor = { id: string; name: string; root: TransformNode; start: Vector3; pace: number };
+type Rect = { x: number; z: number; w: number; d: number };
+
+export class GameWorld {
+  readonly scene: Scene;
+  readonly player: TransformNode;
+  readonly camera: FollowCamera;
+  readonly canvas: HTMLCanvasElement;
+  readonly engine: import("@babylonjs/core").Engine;
+  readonly actors = new Map<string, Actor>();
+  readonly importedAssets: string[] = [];
+  onCaught?: () => void;
+
+  private shadowGenerator: ShadowGenerator;
+  private sun: DirectionalLight;
+  private skyMaterial: StandardMaterial;
+  private groundMaterial: PBRMaterial;
+  private roadMaterial: PBRMaterial;
+  private waterMaterial?: WaterMaterial;
+  private weatherParticles?: ParticleSystem;
+  private snowCover: Mesh;
+  private screwdriver: TransformNode;
+  private stationTarget = new Vector3(125, 0, 10);
+  private velocity = new Vector3(0, 0, 0);
+  private verticalVelocity = 0;
+  private grounded = true;
+  private elapsed = 0;
+  private dayTime = 9.1;
+  private weather: WeatherType = "clear";
+  private physicsReady = false;
+  private principalCaughtCooldown = 0;
+  private colliders: Rect[] = [];
+  private waterNoise: DynamicTexture;
+
+  constructor(engine: import("@babylonjs/core").Engine, canvas: HTMLCanvasElement) {
+    this.engine = engine;
+    this.canvas = canvas;
+    this.scene = new Scene(engine);
+    this.scene.clearColor = new Color4(0.48, 0.65, 0.76, 1);
+    this.scene.fogMode = Scene.FOGMODE_EXP2;
+    this.scene.fogDensity = 0.0014;
+    this.scene.fogColor = new Color3(0.54, 0.67, 0.72);
+    this.scene.skipPointerMovePicking = true;
+
+    const hemi = new HemisphericLight("soft-sky-light", new Vector3(0, 1, 0), this.scene);
+    hemi.intensity = 0.78;
+    hemi.diffuse = new Color3(0.8, 0.88, 1);
+    hemi.groundColor = new Color3(0.2, 0.24, 0.28);
+    this.sun = new DirectionalLight("late-morning-sun", new Vector3(-0.45, -1, 0.34), this.scene);
+    this.sun.position = new Vector3(60, 100, -40);
+    this.sun.intensity = 2.0;
+    this.shadowGenerator = new ShadowGenerator(2048, this.sun);
+    this.shadowGenerator.useBlurExponentialShadowMap = true;
+    this.shadowGenerator.blurKernel = 28;
+    this.shadowGenerator.bias = 0.0004;
+    this.shadowGenerator.normalBias = 0.025;
+
+    const sky = MeshBuilder.CreateBox("sky-dome", { size: 650 }, this.scene);
+    this.skyMaterial = new StandardMaterial("sky-material", this.scene);
+    this.skyMaterial.backFaceCulling = false;
+    this.skyMaterial.disableLighting = true;
+    this.skyMaterial.emissiveColor = new Color3(0.24, 0.42, 0.56);
+    sky.material = this.skyMaterial;
+    sky.isPickable = false;
+
+    this.groundMaterial = this.makePBR("courtyard-stone", new Color3(0.34, 0.39, 0.4), 0.88);
+    this.roadMaterial = this.makePBR("asphalt-wettable", new Color3(0.12, 0.15, 0.17), 0.93);
+    const ground = MeshBuilder.CreateGround("world-ground", { width: 360, height: 360, subdivisions: 4 }, this.scene);
+    ground.material = this.groundMaterial;
+    ground.receiveShadows = true;
+    this.shadowGenerator.addShadowCaster(ground);
+
+    this.player = this.makeCharacter("player", "دانش‌آموز", new Color3(0.12, 0.33, 0.52), new Color3(0.78, 0.58, 0.43), 0.82, false);
+    this.player.position.set(0, 0, 24);
+    this.camera = new FollowCamera("third-person-camera", new Vector3(0, 5, 14), this.scene);
+    this.camera.radius = 13;
+    this.camera.heightOffset = 4.3;
+    this.camera.rotationOffset = 180;
+    this.camera.cameraAcceleration = 0.055;
+    this.camera.maxCameraSpeed = 35;
+    this.camera.lowerRadiusLimit = 7;
+    this.camera.upperRadiusLimit = 22;
+    this.camera.lockedTarget = this.player;
+    this.camera.attachControl(canvas, true);
+
+    this.snowCover = MeshBuilder.CreateGround("snow-accumulation", { width: 92, height: 76 }, this.scene);
+    this.snowCover.position.set(0, 0.035, 3);
+    const snowMaterial = this.makePBR("fresh-snow", new Color3(0.78, 0.86, 0.91), 0.92);
+    snowMaterial.alpha = 0.72;
+    snowMaterial.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHABLEND;
+    this.snowCover.material = snowMaterial;
+    this.snowCover.isVisible = false;
+    this.snowCover.receiveShadows = true;
+
+    this.screwdriver = new TransformNode("lost-screwdriver", this.scene);
+    this.createScrewdriver();
+    this.waterNoise = this.createWaterNoise();
+    this.buildSchool();
+    this.buildTown();
+    this.buildPark();
+    this.createActors();
+    this.createStreetProps();
+    this.setupWater();
+  }
+
+  async initialize(): Promise<void> {
+    await this.enableHavok();
+    await this.loadSchoolAssets();
+    this.updateLighting();
+  }
+
+  private makePBR(name: string, color: Color3, roughness = 0.8, metallic = 0): PBRMaterial {
+    const material = new PBRMaterial(name, this.scene);
+    material.albedoColor = color;
+    material.roughness = roughness;
+    material.metallic = metallic;
+    material.environmentIntensity = 0.48;
+    return material;
+  }
+
+  private box(name: string, position: Vector3, size: Vector3, material: PBRMaterial | StandardMaterial, shadows = true): Mesh {
+    const mesh = MeshBuilder.CreateBox(name, { width: size.x, height: size.y, depth: size.z }, this.scene);
+    mesh.position.copyFrom(position);
+    mesh.material = material;
+    mesh.receiveShadows = true;
+    if (shadows) this.shadowGenerator.addShadowCaster(mesh);
+    return mesh;
+  }
+
+  private createSign(text: string, position: Vector3, width: number, height: number, bg = "#143442"): Mesh {
+    const texture = new DynamicTexture("sign-" + text, { width: 1024, height: 256 }, this.scene, true);
+    const ctx = texture.getContext();
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 1024, 256);
+    ctx.strokeStyle = "#81d8d9";
+    ctx.lineWidth = 10;
+    ctx.strokeRect(12, 12, 1000, 232);
+    ctx.fillStyle = "#ecf6f5";
+    ctx.font = "bold 92px Tahoma";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, 512, 132);
+    texture.update();
+    const material = new StandardMaterial("sign-mat-" + text, this.scene);
+    material.diffuseTexture = texture;
+    material.emissiveColor = new Color3(0.2, 0.32, 0.34);
+    material.specularColor = new Color3(0.05, 0.05, 0.05);
+    const sign = MeshBuilder.CreatePlane("sign-" + text, { width, height }, this.scene);
+    sign.position.copyFrom(position);
+    sign.material = material;
+    return sign;
+  }
+
+  private buildSchool(): void {
+    const wall = this.makePBR("school-plaster", new Color3(0.66, 0.62, 0.52), 0.91);
+    const trim = this.makePBR("dark-stone-trim", new Color3(0.19, 0.25, 0.29), 0.72);
+    const concrete = this.makePBR("concrete", new Color3(0.43, 0.47, 0.47), 0.9);
+    const glass = this.makePBR("blue-window-glass", new Color3(0.12, 0.28, 0.35), 0.16, 0.55);
+    glass.alpha = 0.8;
+    glass.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHABLEND;
+    const roof = this.makePBR("school-roof", new Color3(0.22, 0.27, 0.3), 0.7);
+
+    const main = this.box("school-main-building", new Vector3(0, 5.2, -26), new Vector3(48, 10.4, 25), wall);
+    this.box("school-base-course", new Vector3(0, 0.5, -13.35), new Vector3(48.5, 1, 0.7), trim);
+    this.box("school-roof-cap", new Vector3(0, 10.6, -26), new Vector3(49.5, 0.8, 26), roof);
+    this.box("school-front-band", new Vector3(0, 6.25, -13.2), new Vector3(48, 0.35, 0.28), trim);
+    for (let x = -20; x <= 20; x += 5) {
+      this.box("window-frame-" + x, new Vector3(x, 7.7, -13.15), new Vector3(2.6, 2.7, 0.22), trim);
+      this.box("window-glass-" + x, new Vector3(x, 7.7, -13.01), new Vector3(2.32, 2.42, 0.08), glass, false);
+      this.box("window-frame-low-" + x, new Vector3(x, 3.2, -13.15), new Vector3(2.6, 2.4, 0.22), trim);
+      this.box("window-glass-low-" + x, new Vector3(x, 3.2, -13.01), new Vector3(2.32, 2.12, 0.08), glass, false);
+    }
+    for (const x of [-14, 14]) {
+      this.box("entry-column-" + x, new Vector3(x, 3.2, -11.9), new Vector3(0.75, 6.4, 0.75), concrete);
+      this.box("entry-base-" + x, new Vector3(x, 0.28, -11.9), new Vector3(1.2, 0.5, 1.2), trim);
+    }
+    this.box("entry-portal", new Vector3(0, 3, -13.05), new Vector3(5.2, 6, 0.35), trim);
+    this.box("entry-door-left", new Vector3(-1.16, 2.7, -12.82), new Vector3(2.15, 5.1, 0.12), glass, false);
+    this.box("entry-door-right", new Vector3(1.16, 2.7, -12.82), new Vector3(2.15, 5.1, 0.12), glass, false);
+    this.box("school-stair-1", new Vector3(0, 0.18, -10.6), new Vector3(12, 0.36, 1.1), concrete);
+    this.box("school-stair-2", new Vector3(0, 0.36, -11.55), new Vector3(10, 0.36, 0.85), concrete);
+    this.createSign("مدرسه نمونه دولتی نخبگان", new Vector3(0, 8.95, -12.72), 18, 2.4, "#153a47");
+
+    // Open-sided teaching pavilion: desks and imported furniture remain visible to the player.
+    this.box("classroom-floor", new Vector3(-27, 0.18, -1), new Vector3(22, 0.36, 13), concrete);
+    this.box("classroom-back-wall", new Vector3(-27, 2.4, -7.25), new Vector3(22, 4.8, 0.4), wall);
+    this.box("classroom-side-left", new Vector3(-37.8, 2.4, -1), new Vector3(0.4, 4.8, 13), wall);
+    this.box("classroom-side-right", new Vector3(-16.2, 2.4, -1), new Vector3(0.4, 4.8, 13), wall);
+    this.box("classroom-roof", new Vector3(-27, 5, -1), new Vector3(22.8, 0.45, 13.8), roof);
+    const board = this.makePBR("chalkboard", new Color3(0.035, 0.12, 0.12), 0.48);
+    this.box("classroom-board", new Vector3(-27, 2.8, -7.0), new Vector3(8, 2.2, 0.18), board);
+    this.box("teacher-desk-top", new Vector3(-27, 1.05, -5.3), new Vector3(3.2, 0.18, 1.2), trim);
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 4; col++) {
+        const x = -34.3 + col * 4.8;
+        const z = -3.6 + row * 3.1;
+        this.box("student-desk-top-" + row + "-" + col, new Vector3(x, 0.88, z), new Vector3(1.8, 0.13, 1.15), this.makePBR("desk-top-" + row + "-" + col, new Color3(0.35, 0.24, 0.15), 0.62));
+        for (const dx of [-0.72, 0.72]) for (const dz of [-0.42, 0.42]) {
+          this.box("desk-leg", new Vector3(x + dx, 0.42, z + dz), new Vector3(0.08, 0.84, 0.08), trim, false);
+        }
+      }
+    }
+    for (let x = -37; x <= -17; x += 4) {
+      this.box("pavilion-light", new Vector3(x, 4.7, -1), new Vector3(1.6, 0.08, 0.35), glass, false);
+    }
+
+    // Technology workshop wing and sports court.
+    this.box("technology-wing", new Vector3(27, 3.4, -15), new Vector3(19, 6.8, 20), wall);
+    this.box("technology-roof", new Vector3(27, 6.95, -15), new Vector3(20, 0.4, 21), roof);
+    for (let x = 20; x <= 34; x += 7) {
+      this.box("technology-window-frame", new Vector3(x, 3.8, -4.85), new Vector3(3.2, 2.5, 0.18), trim);
+      this.box("technology-window-glass", new Vector3(x, 3.8, -4.73), new Vector3(2.9, 2.2, 0.08), glass, false);
+    }
+    this.createSign("کارگاه کار و فناوری", new Vector3(27, 5.7, -4.72), 10, 1.4);
+    const courtMat = this.makePBR("sports-court", new Color3(0.19, 0.31, 0.3), 0.82);
+    const court = MeshBuilder.CreateGround("volleyball-court", { width: 38, height: 25 }, this.scene);
+    court.position.set(0, 0.035, 45);
+    court.material = courtMat;
+    court.receiveShadows = true;
+    const lineMat = this.makePBR("court-lines", new Color3(0.88, 0.84, 0.68), 0.85);
+    for (const x of [-19, 19]) this.box("court-side-line", new Vector3(x, 0.06, 45), new Vector3(0.12, 0.02, 25), lineMat, false);
+    for (const z of [32.5, 57.5, 45]) this.box("court-line", new Vector3(0, 0.06, z), new Vector3(z === 45 ? 38 : 38, 0.02, 0.12), lineMat, false);
+    this.box("volleyball-net-top", new Vector3(0, 2.35, 45), new Vector3(0.14, 0.12, 25), this.makePBR("net-top", new Color3(0.88, 0.88, 0.82), 0.4), false);
+    for (const x of [-0.15, 0.15]) this.box("net-post", new Vector3(x, 1.2, 45), new Vector3(0.12, 2.4, 0.12), trim, false);
+    this.colliders.push({ x: 0, z: -26, w: 48, d: 25 });
+    void main;
+  }
+
+  private buildTown(): void {
+    const sidewalk = this.makePBR("town-sidewalk", new Color3(0.48, 0.49, 0.46), 0.93);
+    const brick = this.makePBR("town-brick", new Color3(0.45, 0.31, 0.25), 0.87);
+    const stucco = this.makePBR("town-stucco", new Color3(0.72, 0.65, 0.53), 0.9);
+    const window = this.makePBR("town-glass", new Color3(0.1, 0.24, 0.3), 0.13, 0.4);
+    const road = MeshBuilder.CreateGround("town-main-road", { width: 78, height: 22 }, this.scene);
+    road.position.set(121, 0.025, 9);
+    road.material = this.roadMaterial;
+    road.receiveShadows = true;
+    const pavement = MeshBuilder.CreateGround("town-plaza", { width: 80, height: 62 }, this.scene);
+    pavement.position.set(121, 0.018, 9);
+    pavement.material = sidewalk;
+    pavement.receiveShadows = true;
+    const stripe = this.makePBR("road-marking", new Color3(0.82, 0.79, 0.62), 0.85);
+    for (let x = 88; x < 155; x += 10) this.box("road-dash", new Vector3(x, 0.06, 9), new Vector3(4, 0.025, 0.16), stripe, false);
+    const buildings = [
+      { x: 92, z: -9, h: 12, w: 15, d: 12, m: brick },
+      { x: 112, z: -11, h: 16, w: 17, d: 14, m: stucco },
+      { x: 138, z: -8, h: 13, w: 18, d: 13, m: brick },
+      { x: 153, z: 24, h: 10, w: 16, d: 15, m: stucco },
+      { x: 126, z: 30, h: 14, w: 18, d: 16, m: brick },
+      { x: 100, z: 27, h: 11, w: 16, d: 14, m: stucco }
+    ];
+    buildings.forEach((b, idx) => {
+      this.box("town-building-" + idx, new Vector3(b.x, b.h / 2, b.z), new Vector3(b.w, b.h, b.d), b.m);
+      this.box("town-roof-" + idx, new Vector3(b.x, b.h + 0.15, b.z), new Vector3(b.w + 0.6, 0.3, b.d + 0.6), this.makePBR("roof-" + idx, new Color3(0.18, 0.22, 0.24), 0.76));
+      for (let y = 2.6; y < b.h - 1; y += 3) {
+        for (let x = b.x - b.w / 2 + 2.5; x < b.x + b.w / 2 - 1; x += 4.5) {
+          this.box("town-window-frame", new Vector3(x, y, b.z + b.d / 2 + 0.09), new Vector3(1.8, 1.5, 0.18), this.makePBR("frame-" + idx + "-" + y + "-" + x, new Color3(0.19,0.22,0.23),0.7));
+          this.box("town-window-glass", new Vector3(x, y, b.z + b.d / 2 + 0.2), new Vector3(1.55, 1.26, 0.08), window, false);
+        }
+      }
+    });
+    this.box("market-awning", new Vector3(92, 3.7, -1.5), new Vector3(12, 0.35, 4), this.makePBR("market-awning", new Color3(0.62, 0.24, 0.17), 0.72));
+    this.createSign("بازار محله", new Vector3(92, 5.1, -2.1), 8, 1.2, "#5a3024");
+    this.createSign("پایانهٔ شهر", new Vector3(125, 4.2, 16.8), 11, 1.6, "#173d4b");
+    this.box("station-platform", new Vector3(125, 0.2, 12.5), new Vector3(19, 0.4, 7), sidewalk);
+    this.box("station-bench-seat", new Vector3(130, 0.82, 14), new Vector3(3.8, 0.16, 0.65), brick);
+    for (const x of [128.5, 131.5]) this.box("station-bench-leg", new Vector3(x, 0.42, 14), new Vector3(0.12, 0.8, 0.12), this.makePBR("bench-metal", new Color3(0.12,0.17,0.19),0.45,0.65));
+    this.createStreetLamp(86, 3, 17);
+    this.createStreetLamp(145, 3, 18);
+    this.createStreetLamp(110, 3, -4);
+  }
+
+  private buildPark(): void {
+    const grass = this.makePBR("park-grass", new Color3(0.13, 0.25, 0.16), 0.96);
+    const path = this.makePBR("park-path", new Color3(0.48, 0.42, 0.32), 0.92);
+    const park = MeshBuilder.CreateGround("riverside-park", { width: 80, height: 68 }, this.scene);
+    park.position.set(-120, 0.02, 3);
+    park.material = grass;
+    park.receiveShadows = true;
+    const walking = MeshBuilder.CreateGround("park-path-main", { width: 55, height: 4.5 }, this.scene);
+    walking.position.set(-120, 0.04, 4);
+    walking.material = path;
+    const pondEdge = MeshBuilder.CreateGround("pond-edge", { width: 31, height: 25 }, this.scene);
+    pondEdge.position.set(-120, 0.065, -10);
+    pondEdge.material = this.makePBR("pond-sand", new Color3(0.33,0.37,0.32),0.9);
+    const treePositions: Array<[number,number]> = [
+      [-151,-22],[-144,-2],[-150,20],[-137,28],[-109,-25],[-95,-13],[-91,12],[-111,31],[-129,22],[-135,-20]
+    ];
+    treePositions.forEach(([x,z],i)=>this.createTree(x,z, 0.9 + (i%3)*0.18));
+    this.createParkBench(-106, 6);
+    this.createParkBench(-137, 8);
+    this.createStreetLamp(-116, 3, 14);
+    this.createSign("پارک رودخانه", new Vector3(-120, 4.5, 32), 11, 1.5, "#214337");
+    this.box("park-pier", new Vector3(-120, 0.25, -10), new Vector3(9, 0.5, 3), this.makePBR("pier-wood", new Color3(0.3,0.22,0.15),0.72));
+  }
+
+  private createTree(x: number, z: number, scale = 1): void {
+    const trunk = this.makePBR("tree-bark-" + x + "-" + z, new Color3(0.2, 0.13, 0.08), 0.98);
+    const leaves = this.makePBR("tree-leaves-" + x + "-" + z, new Color3(0.12, 0.28, 0.17), 0.92);
+    const stem = MeshBuilder.CreateCylinder("tree-trunk", { height: 4.4 * scale, diameterTop: 0.45 * scale, diameterBottom: 0.72 * scale, tessellation: 8 }, this.scene);
+    stem.position.set(x, 2.2 * scale, z);
+    stem.material = trunk;
+    this.shadowGenerator.addShadowCaster(stem);
+    const crown = MeshBuilder.CreateSphere("tree-crown", { diameter: 4.2 * scale, segments: 8 }, this.scene);
+    crown.position.set(x, 4.8 * scale, z);
+    crown.scaling.y = 1.3;
+    crown.material = leaves;
+    crown.receiveShadows = true;
+    this.shadowGenerator.addShadowCaster(crown);
+  }
+
+  private createParkBench(x: number, z: number): void {
+    const wood = this.makePBR("bench-wood-" + x, new Color3(0.32,0.21,0.13),0.72);
+    const iron = this.makePBR("bench-iron-" + x, new Color3(0.11,0.16,0.18),0.45,0.7);
+    this.box("bench-seat", new Vector3(x,0.62,z), new Vector3(2.8,0.16,0.65),wood);
+    this.box("bench-back", new Vector3(x,1.15,z-0.24), new Vector3(2.8,0.82,0.14),wood);
+    for (const dx of [-1,1]) this.box("bench-leg",new Vector3(x+dx,0.34,z),new Vector3(0.13,0.68,0.72),iron);
+  }
+
+  private createStreetLamp(x: number, y: number, z: number): void {
+    const dark = this.makePBR("streetlamp-metal", new Color3(0.07,0.1,0.11),0.36,0.75);
+    const pole = MeshBuilder.CreateCylinder("streetlamp-pole", {height:5.8,diameter:0.16},this.scene);
+    pole.position.set(x,y+2.9,z);
+    pole.material=dark;
+    const arm = this.box("streetlamp-arm",new Vector3(x+0.65,y+5.4,z),new Vector3(1.4,0.12,0.12),dark,false);
+    const lamp = MeshBuilder.CreateSphere("streetlamp-head",{diameter:0.45},this.scene);
+    lamp.position.set(x+1.25,y+5.35,z);
+    const m = new StandardMaterial("lamp-emission",this.scene);
+    m.emissiveColor=new Color3(0.95,0.78,0.45);
+    lamp.material=m;
+    void arm;
+  }
+
+  private createActors(): void {
+    const akbari = this.makeCharacter("akbari","دبیر اکبری",new Color3(0.34,0.12,0.1),new Color3(0.72,0.51,0.39),1.04,true);
+    akbari.position.set(-25,0,4);
+    this.actors.set("akbari",{id:"akbari",name:"دبیر اکبری",root:akbari,start:akbari.position.clone(),pace:0.7});
+
+    const khoei = this.makeCharacter("khoei","دبیر خوئی",new Color3(0.12,0.35,0.45),new Color3(0.82,0.64,0.48),0.93,false);
+    khoei.position.set(0,0,12);
+    this.actors.set("khoei",{id:"khoei",name:"دبیر خوئی",root:khoei,start:khoei.position.clone(),pace:0.25});
+
+    const rahmani = this.makeCharacter("rahmani","دبیر رحمانی",new Color3(0.18,0.37,0.28),new Color3(0.72,0.52,0.38),0.91,false);
+    rahmani.position.set(27,0,-1);
+    this.actors.set("rahmani",{id:"rahmani",name:"دبیر رحمانی",root:rahmani,start:rahmani.position.clone(),pace:0.3});
+
+    const zakeri = this.makeCharacter("zakeri","مدیر ذاکری",new Color3(0.23,0.25,0.29),new Color3(0.71,0.5,0.38),1.16,true);
+    zakeri.position.set(8,0,18);
+    this.actors.set("zakeri",{id:"zakeri",name:"مدیر ذاکری",root:zakeri,start:zakeri.position.clone(),pace:0.9});
+
+    const tavakoli = this.makeCharacter("tavakoli","معاون توکلی",new Color3(0.34,0.37,0.42),new Color3(0.74,0.56,0.43),0.78,false);
+    tavakoli.position.set(12,0,4);
+    this.actors.set("tavakoli",{id:"tavakoli",name:"معاون توکلی",root:tavakoli,start:tavakoli.position.clone(),pace:0.45});
+
+    const writing = this.makeCharacter("writing","دبیر نگارش",new Color3(0.43,0.27,0.18),new Color3(0.79,0.6,0.45),0.9,false);
+    writing.position.set(-13,0,11);
+    this.actors.set("writing",{id:"writing",name:"دبیر نگارش",root:writing,start:writing.position.clone(),pace:0.22});
+  }
+
+  private makeCharacter(id: string, name: string, shirt: Color3, skin: Color3, bodyScale: number, intimidating: boolean): TransformNode {
+    const root = new TransformNode(id + "-root", this.scene);
+    const torso = MeshBuilder.CreateCylinder(id + "-torso", {height:1.28*bodyScale,diameterTop:0.55*bodyScale,diameterBottom:0.78*bodyScale,tessellation:12},this.scene);
+    torso.position.y=1.05*bodyScale;
+    torso.parent=root;
+    torso.material=this.makePBR(id+"-shirt",shirt,0.75);
+    const head=MeshBuilder.CreateSphere(id+"-head",{diameter:0.68*bodyScale,segments:16},this.scene);
+    head.position.y=1.96*bodyScale;
+    head.scaling.y=1.12;
+    head.parent=root;
+    head.material=this.makePBR(id+"-skin",skin,0.83);
+    const hair=MeshBuilder.CreateSphere(id+"-hair",{diameter:0.72*bodyScale,segments:12},this.scene);
+    hair.position.y=2.19*bodyScale;
+    hair.scaling.y=0.52;
+    hair.parent=root;
+    hair.material=this.makePBR(id+"-hairmat",id==="zakeri"?new Color3(0.79,0.8,0.76):new Color3(0.12,0.11,0.1),0.96);
+    const trousers=this.makePBR(id+"-trousers",new Color3(0.12,0.16,0.2),0.82);
+    for(const side of [-1,1]){
+      const leg=MeshBuilder.CreateCylinder(id+"-leg",{height:0.82*bodyScale,diameter:0.23*bodyScale,tessellation:10},this.scene);
+      leg.position.set(side*0.2*bodyScale,0.4*bodyScale,0);
+      leg.parent=root; leg.material=trousers;
+      const arm=MeshBuilder.CreateCylinder(id+"-arm",{height:1.05*bodyScale,diameter:0.19*bodyScale,tessellation:10},this.scene);
+      arm.position.set(side*0.43*bodyScale,1.12*bodyScale,0.02);
+      arm.rotation.z=side*0.15;
+      arm.parent=root; arm.material=this.makePBR(id+"-sleeve-"+side,shirt,0.8);
+      const hand=MeshBuilder.CreateSphere(id+"-hand",{diameter:0.19*bodyScale},this.scene);
+      hand.position.set(side*0.44*bodyScale,0.62*bodyScale,0.03);
+      hand.parent=root; hand.material=this.makePBR(id+"-hand-"+side,skin,0.9);
+    }
+    const faceMat=this.makePBR(id+"-eyes",new Color3(0.035,0.045,0.05),0.32);
+    for(const side of [-1,1]){
+      const eye=MeshBuilder.CreateSphere(id+"-eye",{diameter:0.075*bodyScale},this.scene);
+      eye.position.set(side*0.13*bodyScale,1.98*bodyScale,0.285*bodyScale);
+      eye.parent=root; eye.material=faceMat;
+    }
+    if(id==="tavakoli"){
+      const eyeColor=this.makePBR("tavakoli-light-eyes",new Color3(0.22,0.58,0.66),0.26,0.25);
+      for(const side of [-1,1]){
+        const iris=MeshBuilder.CreateSphere("tavakoli-iris",{diameter:0.055},this.scene);
+        iris.position.set(side*0.13,1.98,0.33); iris.parent=root; iris.material=eyeColor;
+      }
+    }
+    if(id==="zakeri"){
+      const stick=this.makePBR("principal-stick",new Color3(0.29,0.17,0.08),0.6);
+      const rod=MeshBuilder.CreateCylinder("principal-wooden-stick",{height:1.35,diameter:0.075},this.scene);
+      rod.position.set(0.62,1.1,0.05); rod.rotation.z=-0.16; rod.parent=root; rod.material=stick;
+      const belly=MeshBuilder.CreateSphere("principal-belly",{diameter:0.72},this.scene);
+      belly.position.set(0,0.98,0.05); belly.scaling.set(1.12,0.75,0.95); belly.parent=root;
+      belly.material=this.makePBR("principal-coat",new Color3(0.23,0.25,0.28),0.82);
+    }
+    root.metadata={npcId:id,npcName:name};
+    for(const mesh of root.getChildMeshes()){
+      mesh.receiveShadows=true;
+      this.shadowGenerator.addShadowCaster(mesh);
+    }
+    return root;
+  }
+
+  private createScrewdriver(): void {
+    const handle = MeshBuilder.CreateCylinder("lost-tool-handle",{height:0.48,diameter:0.17},this.scene);
+    handle.rotation.z=Math.PI/2;
+    handle.position.set(20,0.14,-7);
+    handle.material=this.makePBR("tool-handle",new Color3(0.83,0.42,0.09),0.65);
+    const shaft=MeshBuilder.CreateCylinder("lost-tool-shaft",{height:0.55,diameter:0.055},this.scene);
+    shaft.rotation.z=Math.PI/2; shaft.position.set(20.47,0.14,-7);
+    shaft.material=this.makePBR("tool-steel",new Color3(0.55,0.63,0.66),0.24,0.78);
+    handle.parent=this.screwdriver;
+    shaft.parent=this.screwdriver;
+    this.screwdriver.position.set(0,0,0);
+  }
+
+  private createStreetProps(): void {
+    const crateMat=this.makePBR("physics-crate-wood",new Color3(0.36,0.23,0.13),0.85);
+    const crate=MeshBuilder.CreateBox("movable-physics-crate",{size:1.1},this.scene);
+    crate.position.set(16,0.7,23);
+    crate.material=crateMat;
+    crate.receiveShadows=true;
+    this.shadowGenerator.addShadowCaster(crate);
+    const ball=MeshBuilder.CreateSphere("school-volleyball",{diameter:0.48,segments:16},this.scene);
+    ball.position.set(5,0.35,42);
+    ball.material=this.makePBR("volleyball-mat",new Color3(0.86,0.78,0.53),0.43);
+    this.shadowGenerator.addShadowCaster(ball);
+  }
+
+  private createWaterNoise(): DynamicTexture {
+    const texture=new DynamicTexture("water-normal-noise",{width:256,height:256},this.scene,false);
+    const ctx=texture.getContext();
+    ctx.fillStyle="#8080ff"; ctx.fillRect(0,0,256,256);
+    for(let i=0;i<620;i++){
+      const x=Math.random()*256, y=Math.random()*256;
+      const r=2+Math.random()*9;
+      ctx.fillStyle=`rgba(${90+Math.floor(Math.random()*90)},${90+Math.floor(Math.random()*90)},255,0.55)`;
+      ctx.beginPath(); ctx.ellipse(x,y,r,r*0.45,Math.random()*Math.PI,0,Math.PI*2); ctx.fill();
+    }
+    texture.update();
+    texture.wrapU=Texture.WRAP_ADDRESSMODE;
+    texture.wrapV=Texture.WRAP_ADDRESSMODE;
+    return texture;
+  }
+
+  private setupWater(): void {
+    const water=MeshBuilder.CreateGround("riverside-water",{width:27,height:21,subdivisions:24},this.scene);
+    water.position.set(-120,0.11,-10);
+    this.waterMaterial=new WaterMaterial("riverside-water-pbr",this.scene,new Vector2(1024,1024));
+    this.waterMaterial.bumpTexture=this.waterNoise;
+    this.waterMaterial.windForce=5;
+    this.waterMaterial.waveHeight=0.32;
+    this.waterMaterial.waveLength=0.12;
+    this.waterMaterial.bumpHeight=0.42;
+    this.waterMaterial.colorBlendFactor=0.18;
+    this.waterMaterial.waterColor=new Color3(0.035,0.19,0.24);
+    this.waterMaterial.windDirection=new Vector2(0.72,0.34);
+    this.waterMaterial.addToRenderList(this.scene.meshes.find(m=>m.name==="sky-dome")!);
+    water.material=this.waterMaterial;
+    water.receiveShadows=true;
+  }
+
+  private async enableHavok(): Promise<void> {
+    try {
+      const havok = await HavokPhysics();
+      const plugin = new HavokPlugin(true, havok);
+      this.scene.enablePhysics(new Vector3(0,-9.81,0),plugin);
+      const ground=this.scene.getMeshByName("world-ground");
+      if(ground) new PhysicsAggregate(ground,PhysicsShapeType.BOX,{mass:0,restitution:0.05,friction:0.9},this.scene);
+      const crate=this.scene.getMeshByName("movable-physics-crate");
+      if(crate) new PhysicsAggregate(crate,PhysicsShapeType.BOX,{mass:18,restitution:0.12,friction:0.78},this.scene);
+      const ball=this.scene.getMeshByName("school-volleyball");
+      if(ball) new PhysicsAggregate(ball,PhysicsShapeType.SPHERE,{mass:0.45,restitution:0.72,friction:0.28},this.scene);
+      this.physicsReady=true;
+    } catch (error) {
+      console.warn("Havok unavailable; using the built-in kinematic fallback.",error);
+      this.physicsReady=false;
+    }
+  }
+
+  private async loadSchoolAssets(): Promise<void> {
+    const load = async (folder: string, file: string, position: Vector3, yaw = 0, scale = 1) => {
+      try {
+        const result=await SceneLoader.ImportMeshAsync("",folder,file,this.scene);
+        const root=result.meshes.find(mesh=>mesh.parent===null) ?? result.meshes[0];
+        if(root){
+          root.position.copyFrom(position);
+          root.rotation.y=yaw;
+          root.scaling.setAll(scale);
+        }
+        result.meshes.forEach(mesh=>{
+          mesh.receiveShadows=true;
+          if(mesh instanceof Mesh) this.shadowGenerator.addShadowCaster(mesh);
+        });
+        this.importedAssets.push(file);
+      } catch(error) {
+        console.warn("Could not load bundled model:",file,error);
+      }
+    };
+    await Promise.all([
+      load("/assets/models/school-chair/","SchoolChair_01.gltf",new Vector3(-27,0.2,0.2),Math.PI,1),
+      load("/assets/models/school-desk/","SchoolDesk_01.gltf",new Vector3(-27,0,-2.5),Math.PI,1)
+    ]);
+  }
+
+  update(dtRaw: number, input: MovementInput): void {
+    const dt=Math.min(Math.max(dtRaw,0),0.05);
+    this.elapsed+=dt;
+    this.dayTime=(this.dayTime+dt/180)%24;
+    const moveX=(input.right?1:0)-(input.left?1:0);
+    const moveZ=(input.forward?1:0)-(input.back?1:0);
+    const magnitude=Math.hypot(moveX,moveZ);
+    const direction=magnitude>0?new Vector3(moveX/magnitude,0,moveZ/magnitude):Vector3.Zero();
+    const speed=input.sprint?9.1:5.1;
+    this.velocity.x+=(direction.x*speed-this.velocity.x)*Math.min(1,dt*9.5);
+    this.velocity.z+=(direction.z*speed-this.velocity.z)*Math.min(1,dt*9.5);
+    if(magnitude===0){
+      this.velocity.x*=Math.max(0,1-dt*5);
+      this.velocity.z*=Math.max(0,1-dt*5);
+    }
+    if(input.jump&&this.grounded){
+      this.verticalVelocity=8.3;
+      this.grounded=false;
+    }
+    this.verticalVelocity-=22.5*dt;
+    this.player.position.x+=this.velocity.x*dt;
+    this.player.position.z+=this.velocity.z*dt;
+    this.player.position.y+=this.verticalVelocity*dt;
+    if(this.player.position.y<=0){
+      this.player.position.y=0;
+      this.verticalVelocity=0;
+      this.grounded=true;
+    }
+    this.player.position.x=Math.max(-165,Math.min(165,this.player.position.x));
+    this.player.position.z=Math.max(-145,Math.min(145,this.player.position.z));
+    if(magnitude>0.08) this.player.rotation.y=Math.atan2(this.velocity.x,this.velocity.z);
+
+    const principal=this.actors.get("zakeri");
+    if(principal){
+      const dx=this.player.position.x-principal.root.position.x;
+      const dz=this.player.position.z-principal.root.position.z;
+      const dist=Math.hypot(dx,dz);
+      const insideSchool=this.player.position.x>-45&&this.player.position.x<45&&this.player.position.z>-10&&this.player.position.z<68;
+      if(insideSchool&&input.sprint&&dist<17){
+        const inv=1/Math.max(dist,0.001);
+        principal.root.position.x+=dx*inv*2.7*dt;
+        principal.root.position.z+=dz*inv*2.7*dt;
+        if(dist<2.1&&this.principalCaughtCooldown<=0){
+          this.principalCaughtCooldown=4;
+          this.player.position.set(0,0,24);
+          this.velocity.set(0,0,0);
+          this.onCaught?.();
+        }
+      } else {
+        const bob=Math.sin(this.elapsed*0.65)*0.35;
+        principal.root.position.x=principal.start.x+bob;
+        principal.root.position.z=principal.start.z+Math.sin(this.elapsed*0.42)*0.5;
+      }
+    }
+    this.principalCaughtCooldown=Math.max(0,this.principalCaughtCooldown-dt);
+
+    for(const actor of this.actors.values()){
+      if(actor.id==="zakeri") continue;
+      actor.root.position.y=Math.sin(this.elapsed*1.6+actor.pace*7)*0.025;
+      actor.root.rotation.y=Math.sin(this.elapsed*0.35+actor.pace*4)*0.08;
+    }
+    if(this.weatherParticles){
+      this.weatherParticles.emitter=this.player;
+    }
+    if(Math.floor(this.elapsed)%8===0) this.updateLighting();
+  }
+
+  private updateLighting(): void {
+    const hour=this.dayTime;
+    const daylight=Math.max(0,Math.sin(((hour-6)/12)*Math.PI));
+    this.sun.intensity=0.3+1.9*daylight;
+    this.sun.direction=new Vector3(-0.35,-1,0.22+Math.cos(hour/24*Math.PI*2)*0.25);
+    this.sun.diffuse=Color3.Lerp(new Color3(0.95,0.52,0.32),new Color3(1,0.91,0.77),daylight);
+    this.scene.fogColor=Color3.Lerp(new Color3(0.08,0.13,0.2),new Color3(0.55,0.67,0.73),daylight);
+    this.scene.fogDensity=this.weather==="fog"?0.009:(this.weather==="storm"?0.0032:0.0014);
+    this.skyMaterial.emissiveColor=Color3.Lerp(new Color3(0.025,0.05,0.1),new Color3(0.28,0.48,0.62),daylight);
+  }
+
+  setWeather(type: WeatherType): void {
+    this.weather=type;
+    this.weatherParticles?.stop();
+    this.weatherParticles?.dispose();
+    this.weatherParticles=undefined;
+    this.snowCover.isVisible=type==="snow";
+    if(type==="clear"){
+      this.scene.fogDensity=0.0014;
+    } else if(type==="cloudy"){
+      this.sun.intensity=0.95;
+      this.scene.fogDensity=0.0022;
+    } else if(type==="fog"){
+      this.scene.fogDensity=0.009;
+    } else if(type==="rain"||type==="storm"||type==="snow"){
+      const isSnow=type==="snow";
+      const texture=this.makeParticleTexture(isSnow);
+      const particles=new ParticleSystem("weather-"+type,type==="storm"?2300:1500,this.scene);
+      particles.particleTexture=texture;
+      particles.emitter=this.player;
+      particles.minEmitBox=new Vector3(-18,8,-18);
+      particles.maxEmitBox=new Vector3(18,19,18);
+      particles.minLifeTime=isSnow?3.5:0.35;
+      particles.maxLifeTime=isSnow?7:0.9;
+      particles.minSize=isSnow?0.035:0.012;
+      particles.maxSize=isSnow?0.12:0.04;
+      particles.emitRate=type==="storm"?1900:(isSnow?440:1200);
+      particles.direction1=isSnow?new Vector3(-0.35,-1,-0.2):new Vector3(-0.12,-1,-0.12);
+      particles.direction2=isSnow?new Vector3(0.5,-0.25,0.4):new Vector3(0.12,-1,0.12);
+      particles.gravity=isSnow?new Vector3(0,-0.45,0):new Vector3(0,-8,0);
+      particles.minAngularSpeed=0;
+      particles.maxAngularSpeed=isSnow?2:0.2;
+      particles.color1=isSnow?new Color4(0.88,0.95,1,0.9):new Color4(0.52,0.73,0.86,0.68);
+      particles.color2=isSnow?new Color4(1,1,1,0.95):new Color4(0.8,0.9,1,0.55);
+      particles.colorDead=new Color4(0.7,0.82,0.9,0);
+      particles.start();
+      this.weatherParticles=particles;
+      this.scene.fogDensity=type==="storm"?0.0038:0.0022;
+      if(type==="storm") this.sun.intensity=0.55;
+    }
+    this.updateLighting();
+  }
+
+  private makeParticleTexture(snow: boolean): DynamicTexture {
+    const texture=new DynamicTexture(snow?"snow-flake":"rain-streak",{width:64,height:64},this.scene,true);
+    const ctx=texture.getContext();
+    ctx.clearRect(0,0,64,64);
+    ctx.fillStyle="rgba(255,255,255,0.95)";
+    if(snow){
+      ctx.beginPath();ctx.arc(32,32,14,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle="rgba(255,255,255,0.85)";ctx.lineWidth=3;
+      for(let a=0;a<6;a++){const angle=a*Math.PI/3;ctx.beginPath();ctx.moveTo(32,32);ctx.lineTo(32+Math.cos(angle)*22,32+Math.sin(angle)*22);ctx.stroke();}
+    }else{
+      ctx.fillRect(28,5,8,54);
+    }
+    texture.update();
+    return texture;
+  }
+
+  moveToZone(zone: ZoneId): void {
+    const positions: Record<ZoneId,Vector3>={
+      school:new Vector3(0,0,24),
+      town:new Vector3(118,0,7),
+      park:new Vector3(-120,0,26)
+    };
+    this.player.position.copyFrom(positions[zone]);
+    this.velocity.set(0,0,0);
+  }
+
+  getZone(): ZoneId {
+    if(this.player.position.x>70) return "town";
+    if(this.player.position.x< -70) return "park";
+    return "school";
+  }
+
+  getZoneName(): string {
+    const zone=this.getZone();
+    return zone==="school"?"محوطهٔ مدرسه":zone==="town"?"مرکز شهر":"پارک و رودخانه";
+  }
+
+  getNearestTarget(): InteractionTarget {
+    let best: InteractionTarget=null;
+    let bestDistance=5.1;
+    for(const actor of this.actors.values()){
+      const distance=Vector3.Distance(this.player.position,actor.root.position);
+      if(distance<bestDistance){
+        bestDistance=distance;
+        best={kind:"npc",id:actor.id,name:actor.name,distance};
+      }
+    }
+    if(this.screwdriver.getChildMeshes().length){
+      const toolPosition=this.screwdriver.getChildMeshes()[0].getAbsolutePosition();
+      const distance=Vector3.Distance(this.player.position,toolPosition);
+      if(distance<2.7&&distance<bestDistance){
+        best={kind:"screwdriver",name:"پیچ‌گوشتی گمشده",distance};
+        bestDistance=distance;
+      }
+    }
+    const stationDistance=Vector3.Distance(this.player.position,this.stationTarget);
+    if(stationDistance<4.2&&stationDistance<bestDistance){
+      best={kind:"station",name:"پایانهٔ شهر",distance:stationDistance};
+    }
+    return best;
+  }
+
+  hideScrewdriver(): void {
+    this.screwdriver.getChildMeshes().forEach(mesh=>mesh.setEnabled(false));
+  }
+
+  setQuality(mode: "high"|"ultra"|"balanced"|"performance"): void {
+    if(mode==="ultra"){
+      this.engine.setHardwareScalingLevel(0.75);
+      this.shadowGenerator.mapSize=3072;
+      this.scene.imageProcessingConfiguration.contrast=1.18;
+    }else if(mode==="balanced"){
+      this.engine.setHardwareScalingLevel(1.1);
+      this.shadowGenerator.mapSize=1536;
+      this.scene.imageProcessingConfiguration.contrast=1.08;
+    }else if(mode==="performance"){
+      this.engine.setHardwareScalingLevel(1.45);
+      this.shadowGenerator.mapSize=1024;
+      this.scene.imageProcessingConfiguration.contrast=1.02;
+    }else{
+      this.engine.setHardwareScalingLevel(1);
+      this.shadowGenerator.mapSize=2048;
+      this.scene.imageProcessingConfiguration.contrast=1.12;
+    }
+    this.engine.resize();
+  }
+
+  hasHavok(): boolean { return this.physicsReady; }
+  hasImportedModels(): boolean { return this.importedAssets.length>0; }
+  getImportedModels(): string[] { return [...this.importedAssets]; }
+  getTimeText(): string {
+    const h=Math.floor(this.dayTime);
+    const m=Math.floor((this.dayTime-h)*60);
+    return [h,m].map(v=>String(v).padStart(2,"0")).join(":");
+  }
+}
