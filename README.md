@@ -13,9 +13,11 @@ A CI build is configured through GitHub Actions.
 - Run `npm run dev` and open the local Vite URL.
 - Run `npm run build` to create the static site in `dist/`.
 
-## GitHub Pages
+## Continuous integration
 
-The included workflow builds and publishes the game from the `main` branch when GitHub Pages is enabled for the repository with GitHub Actions as its source.
+On pushes to `main` and pull requests, GitHub Actions type-checks and builds the game, then stores the `dist/` browser bundle as the `campus-beyond-bell-dist` artifact for 14 days.
+
+This repository is currently private and GitHub Pages has not been enabled. The build artifact is ready, but a public playable web URL is not configured yet.
 
 ## Controls
 
