@@ -124,39 +124,83 @@ function interact(): void {
 
 function setZone(zone: ZoneId): void {
   world.moveToZone(zone);
-  showToast(zone === "school" ? "به محوطهٔ مدرسه برگشتی." : zone === "town" ? "به مرکز شهر رسیدی." : "به پارک کنار رودخانه رسیدی.");
+  const labels:Record<ZoneId,string>={
+    school:"محوطهٔ مدرسه",
+    town:"بازار قدیمی",
+    park:"پارک رودخانه",
+    city:"مرکز شهر ملاکلا",
+    residential:"محلهٔ مسکونی",
+    industrial:"ناحیهٔ صنعتی",
+    waterfront:"ساحل رودخانه"
+  };
+  showToast("به "+labels[zone]+" رسیدی.");
   updateMission();
 }
 
 function drawMinimap(): void {
-  const ctx = minimapContext!;
-  const w = minimap.width, h = minimap.height;
+  const ctx=minimapContext!;
+  const w=minimap.width,h=minimap.height;
   ctx.clearRect(0,0,w,h);
-  ctx.fillStyle = "rgba(4,17,25,.92)";
+  const gradient=ctx.createLinearGradient(0,0,w,h);
+  gradient.addColorStop(0,"#102632");
+  gradient.addColorStop(1,"#081720");
+  ctx.fillStyle=gradient;
   ctx.fillRect(0,0,w,h);
-  ctx.strokeStyle = "rgba(140,204,211,.2)";
-  ctx.lineWidth = 1;
-  for(let x=12;x<w;x+=22){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke();}
-  for(let y=10;y<h;y+=22){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();}
-  const regions = [
-    {x:12,y:18,w:66,h:54,c:"#9d8460",label:"مدرسه"},
-    {x:142,y:19,w:65,h:54,c:"#9c6a50",label:"شهر"},
-    {x:77,y:83,w:68,h:50,c:"#477f63",label:"پارک"}
-  ];
-  regions.forEach(r=>{
-    ctx.fillStyle=r.c+"55";ctx.fillRect(r.x,r.y,r.w,r.h);
-    ctx.strokeStyle=r.c;ctx.strokeRect(r.x,r.y,r.w,r.h);
-    ctx.fillStyle="#d6e8e8";ctx.font="10px Tahoma";ctx.textAlign="center";ctx.fillText(r.label,r.x+r.w/2,r.y+r.h/2+3);
-  });
-  const position=world.player.position;
-  let px=45,py=45;
-  if(position.x>70){px=174;py=46;}
-  else if(position.x< -70){px=111;py=105;}
-  else {px=45+(position.x/90)*21;py=45+(position.z/90)*18;}
-  ctx.beginPath();ctx.fillStyle="#f2d785";ctx.shadowColor="#f2d785";ctx.shadowBlur=10;
-  ctx.arc(px,py,4.2,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
-}
+  ctx.strokeStyle="rgba(140,204,211,.13)";
+  ctx.lineWidth=1;
+  for(let x=10;x<w;x+=18){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke();}
+  for(let y=8;y<h;y+=18){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();}
 
+  const project=(x:number,z:number)=>({
+    x:8+(x+1000)/2000*(w-16),
+    y:7+(z+760)/1520*(h-14)
+  });
+  const areas=[
+    {name:"مدرسه",x:0,z:24,w:75,d:95,color:"#c4a06b"},
+    {name:"بازار",x:118,z:7,w:105,d:90,color:"#ca895e"},
+    {name:"پارک",x:-120,z:3,w:100,d:84,color:"#4e9a72"},
+    {name:"ملاکلا",x:510,z:-14,w:820,d:710,color:"#9db2be"},
+    {name:"مسکونی",x:180,z:190,w:100,d:110,color:"#6caa91"},
+    {name:"صنعتی",x:850,z:0,w:150,d:310,color:"#b28b6c"},
+    {name:"رودخانه",x:510,z:-420,w:850,d:90,color:"#4c9fbc"}
+  ];
+  areas.forEach(area=>{
+    const p=project(area.x,area.z);
+    const sx=Math.max(2,area.w/2000*(w-16));
+    const sy=Math.max(2,area.d/1520*(h-14));
+    ctx.fillStyle=area.color+"22";
+    ctx.fillRect(p.x-sx/2,p.y-sy/2,sx,sy);
+    ctx.strokeStyle=area.color+"99";
+    ctx.strokeRect(p.x-sx/2,p.y-sy/2,sx,sy);
+    if(area.name!=="ملاکلا"){
+      ctx.fillStyle="#cfe5e7";
+      ctx.font="8px Tahoma";
+      ctx.textAlign="center";
+      ctx.fillText(area.name,p.x,p.y+3);
+    }
+  });
+  // Street grid of Malakla: nine vertical avenues and eight cross streets.
+  const cityOrigin=project(510,-14);
+  ctx.strokeStyle="rgba(177,208,215,.36)";
+  ctx.lineWidth=0.8;
+  for(let i=0;i<9;i++){
+    const px=project(154.5+i*79,-14).x;
+    ctx.beginPath();ctx.moveTo(px,26);ctx.lineTo(px,h-15);ctx.stroke();
+  }
+  for(let i=0;i<8;i++){
+    const py=project(510,-330+i*79).y;
+    ctx.beginPath();ctx.moveTo(23,py);ctx.lineTo(w-9,py);ctx.stroke();
+  }
+  const pos=world.player.position;
+  const marker=project(pos.x,pos.z);
+  ctx.beginPath();
+  ctx.fillStyle="#f5d98b";
+  ctx.shadowColor="#f5d98b";
+  ctx.shadowBlur=12;
+  ctx.arc(marker.x,marker.y,4.2,0,Math.PI*2);
+  ctx.fill();
+  ctx.shadowBlur=0;
+}
 function updateHUD(): void {
   const labels: Record<WeatherType,string> = {
     clear:"هوای صاف",cloudy:"ابری",rain:"بارانی",storm:"طوفانی",fog:"مه‌آلود",snow:"برفی"
@@ -178,7 +222,10 @@ function saveProgress(): void {
     story: story.snapshot(),
     position: { x: world.player.position.x, y: world.player.position.y, z: world.player.position.z },
     weather: currentWeather,
-    quality: currentQuality
+    quality: currentQuality,
+    weatherIntensity: Number(byId<HTMLInputElement>("weather-intensity").value)/100,
+    windSpeed: Number(byId<HTMLInputElement>("wind-speed").value)/100*15,
+    temperature: Number(byId<HTMLInputElement>("temperature").value)
   };
   localStorage.setItem("campus-beyond-bell-save", JSON.stringify(data));
   showToast("پیشرفت بازی روی همین دستگاه ذخیره شد.");
@@ -193,6 +240,9 @@ function loadProgress(): void {
       position?: {x:number;y:number;z:number};
       weather?: WeatherType;
       quality?: "high"|"ultra"|"balanced"|"performance";
+      weatherIntensity?: number;
+      windSpeed?: number;
+      temperature?: number;
     };
     if(data.story) story.restore(data.story);
     if(data.position&&Number.isFinite(data.position.x)&&Number.isFinite(data.position.z)){
@@ -200,6 +250,23 @@ function loadProgress(): void {
     }
     if(data.weather){currentWeather=data.weather;world.setWeather(currentWeather);byId<HTMLSelectElement>("weather-select").value=currentWeather;}
     if(data.quality){currentQuality=data.quality;world.setQuality(currentQuality);byId<HTMLSelectElement>("quality-select").value=currentQuality;}
+    if(typeof data.weatherIntensity==="number"){
+      const value=Math.round(data.weatherIntensity*100);
+      byId<HTMLInputElement>("weather-intensity").value=String(value);
+      byId<HTMLElement>("weather-intensity-value").textContent=value+"%";
+      world.setWeatherIntensity(data.weatherIntensity);
+    }
+    if(typeof data.windSpeed==="number"){
+      const value=Math.round(data.windSpeed/15*100);
+      byId<HTMLInputElement>("wind-speed").value=String(value);
+      byId<HTMLElement>("wind-speed-value").textContent=value+"%";
+      world.setWindSpeed(data.windSpeed);
+    }
+    if(typeof data.temperature==="number"){
+      byId<HTMLInputElement>("temperature").value=String(data.temperature);
+      byId<HTMLElement>("temperature-value").textContent=data.temperature+"°";
+      world.setTemperature(data.temperature);
+    }
     showToast("ذخیرهٔ قبلی بارگذاری شد.");
   } catch(error) {
     console.warn("Save file could not be loaded.",error);
@@ -259,6 +326,21 @@ byId<HTMLSelectElement>("weather-select").addEventListener("change",(event)=>{
   currentWeather=(event.target as HTMLSelectElement).value as WeatherType;
   world.setWeather(currentWeather);
   showToast("آب‌وهوا تغییر کرد: "+weatherLabel.textContent);
+});
+byId<HTMLInputElement>("weather-intensity").addEventListener("input",(event)=>{
+  const value=Number((event.target as HTMLInputElement).value);
+  byId<HTMLElement>("weather-intensity-value").textContent=value+"%";
+  world.setWeatherIntensity(value/100);
+});
+byId<HTMLInputElement>("wind-speed").addEventListener("input",(event)=>{
+  const value=Number((event.target as HTMLInputElement).value);
+  byId<HTMLElement>("wind-speed-value").textContent=value+"%";
+  world.setWindSpeed(value/100*15);
+});
+byId<HTMLInputElement>("temperature").addEventListener("input",(event)=>{
+  const value=Number((event.target as HTMLInputElement).value);
+  byId<HTMLElement>("temperature-value").textContent=value+"°";
+  world.setTemperature(value);
 });
 byId<HTMLSelectElement>("quality-select").addEventListener("change",(event)=>{
   currentQuality=(event.target as HTMLSelectElement).value as typeof currentQuality;
