@@ -69,7 +69,6 @@ export class GameWorld {
   private temperature = 14;
   private snowAccumulation = 0;
   private thunderFlash = 0;
-  private nextLightning = 8;
   private physicsReady = false;
   private characterController?: PhysicsCharacterController;
   private principalCaughtCooldown = 0;
@@ -151,8 +150,8 @@ export class GameWorld {
     this.renderPipeline.sharpenEnabled = true;
     this.renderPipeline.sharpen.edgeAmount = 0.24;
     this.renderPipeline.sharpen.colorAmount = 0.18;
-    this.renderPipeline.vignetteEnabled = true;
-    this.renderPipeline.vignetteWeight = 1.1;
+    this.renderPipeline.imageProcessing.vignetteEnabled = true;
+    this.renderPipeline.imageProcessing.vignetteWeight = 1.1;
     this.renderPipeline.imageProcessingEnabled = true;
     this.renderPipeline.imageProcessing.toneMappingEnabled = true;
     this.renderPipeline.imageProcessing.exposure = 1.08;
@@ -623,7 +622,6 @@ export class GameWorld {
         this.scene
       );
       this.characterController.maxSlopeCosine=Math.cos(48*Math.PI/180);
-      this.characterController.maxStepHeight=0.36;
       this.characterController.keepDistance=0.025;
       this.characterController.onTriggerCollisionObservable.add((event)=>{
         const name=event.collider?.transformNode?.name ?? "world";
@@ -746,7 +744,6 @@ export class GameWorld {
       new Vector3(x-5,0.8,z+22)
     ];
     this.lightningBolt=MeshBuilder.CreateLines("lightning-bolt",{points},this.scene);
-    this.lightningBolt.color=new Color3(0.72,0.87,1);
     this.lightningFlash=0.18;
     this.nextLightning=this.elapsed+8+Math.random()*18;
   }
