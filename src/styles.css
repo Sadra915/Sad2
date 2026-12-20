@@ -30,3 +30,34 @@
 .hidden{display:none!important}
 @media(max-width:760px){.topbar{top:10px;left:10px;right:10px}.brand strong{font-size:10px}.brand small{font-size:8px}.brand-mark{width:36px;height:36px}.status-chip{height:30px;padding:0 8px;font-size:9px}.mission-card{top:60px;right:10px;width:190px;padding:11px}.mission-card h1{font-size:13px}.mission-card p{font-size:9px;line-height:1.7;margin-bottom:9px}.mission-foot{font-size:8px}.map-card{top:60px;left:10px;width:142px;padding:8px}.map-head{font-size:9px}.map-actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}.map-actions button{padding:4px;font-size:8px}.side-card{top:auto;bottom:10px;left:10px;width:164px;padding:8px}.panel-title{font-size:10px;margin-bottom:5px}.select-row{font-size:8px;margin:5px 0}.select-row select{font-size:8px;padding:4px;max-width:76px}.wide-button{font-size:8px;padding:7px;margin-top:5px}.touch-controls{display:flex}.interaction-hint{bottom:112px;font-size:9px}.dialogue-card{bottom:112px;padding:12px}.dialogue-card h2{font-size:13px}.dialogue-card p{font-size:10px}.activity-card,.journal-card{top:auto;bottom:112px;left:10px;width:min(280px,calc(100vw - 20px))}.minigame-card{top:48%;}.top-actions{gap:5px}.icon-button{width:30px;height:30px}.status-chip:nth-child(2){display:none}}
 @media(max-height:520px) and (max-width:760px){.mission-card{top:54px}.map-card{top:54px;width:126px}.side-card{display:none}.dialogue-card{bottom:8px}.touch-controls{bottom:6px}}
+
+/* Mobile playability: keep the movement pad clear of the quick-settings panel. */
+@media(max-width:760px){
+  .side-card{
+    top:auto;
+    bottom:158px;
+    left:10px;
+    width:164px;
+    max-height:32vh;
+    overflow-y:auto;
+    overscroll-behavior:contain;
+    scrollbar-width:thin;
+  }
+  .touch-controls{
+    bottom:calc(10px + env(safe-area-inset-bottom,0px));
+    z-index:7;
+  }
+  .move-pad button,.action-pad button{
+    box-shadow:0 6px 18px rgba(0,0,0,.28);
+    -webkit-tap-highlight-color:transparent;
+    user-select:none;
+  }
+}
+@media(max-width:760px) and (max-height:600px){
+  .side-card{bottom:116px;max-height:29vh}
+  .mission-card p{display:none}
+  .map-actions{max-height:58px;overflow-y:auto}
+  .dialogue-card{bottom:96px}
+  .interaction-hint{bottom:98px}
+  .touch-controls{bottom:6px}
+}
