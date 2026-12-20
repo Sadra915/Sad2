@@ -14,6 +14,10 @@ test("the 3D world starts and the player responds to keyboard movement", async (
   await expect(page.locator("#game-canvas")).toBeVisible();
   await expect(page.locator("#map-panel")).toBeHidden();
   await expect(page.locator("#quick-panel")).toBeHidden();
+  const probe = await page.evaluate(() =>
+    (window as unknown as { __CBB_GAME__?: { renderProbe: () => unknown } }).__CBB_GAME__?.renderProbe()
+  );
+  console.log("SCENE_PROBE", JSON.stringify(probe));
 
   // Capture the actual WebGL canvas and reject a black/empty render.
   await page.waitForTimeout(2200);
