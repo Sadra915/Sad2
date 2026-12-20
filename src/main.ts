@@ -10,6 +10,7 @@ declare global {
     __CBB_GAME_ERROR__?: string;
     __CBB_GAME__?: {
       playerPosition: () => { x: number; y: number; z: number };
+      meshCount: () => number;
     };
   }
 }
