@@ -189,6 +189,20 @@ export class GameWorld {
     this.city = new MegaCityBuilder(this.scene, this.shadowGenerator, this.roadMaterial);
     void this.city.build(this.waterMaterial).then(() => {
       this.colliders.push(...this.city.obstacles);
+      // If Havok became ready while the city was being assembled, attach
+      // static colliders now. If not, enableHavok() will discover them later.
+      if (this.physicsReady) {
+        for (const mesh of this.scene.meshes) {
+          if (mesh instanceof Mesh && mesh.name.startsWith("city-building-")) {
+            new PhysicsAggregate(
+              mesh,
+              PhysicsShapeType.BOX,
+              { mass: 0, restitution: 0.02, friction: 0.92 },
+              this.scene
+            );
+          }
+        }
+      }
     }).catch(error => {
       console.warn("The Malakla city district could not finish building.", error);
     });
