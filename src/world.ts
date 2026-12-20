@@ -605,7 +605,7 @@ export class GameWorld {
       actor.root.rotation.y=Math.sin(this.elapsed*0.35+actor.pace*4)*0.08;
     }
     if(this.weatherParticles){
-      this.weatherParticles.emitter=this.player;
+      this.weatherParticles.emitter=this.player.position.clone();
     }
     const lightingBucket=Math.floor(this.elapsed/5);
     if(lightingBucket!==this.lightingBucket){this.lightingBucket=lightingBucket;this.updateLighting();}
@@ -643,7 +643,7 @@ export class GameWorld {
       const texture=this.makeParticleTexture(isSnow);
       const particles=new ParticleSystem("weather-"+type,type==="storm"?2300:1500,this.scene);
       particles.particleTexture=texture;
-      particles.emitter=this.player;
+      particles.emitter=this.player.position.clone();
       particles.minEmitBox=new Vector3(-18,8,-18);
       particles.maxEmitBox=new Vector3(18,19,18);
       particles.minLifeTime=isSnow?3.5:0.35;
@@ -737,19 +737,15 @@ export class GameWorld {
   setQuality(mode: "high"|"ultra"|"balanced"|"performance"): void {
     if(mode==="ultra"){
       this.engine.setHardwareScalingLevel(0.75);
-      this.shadowGenerator.mapSize=3072;
       this.scene.imageProcessingConfiguration.contrast=1.18;
     }else if(mode==="balanced"){
       this.engine.setHardwareScalingLevel(1.1);
-      this.shadowGenerator.mapSize=1536;
       this.scene.imageProcessingConfiguration.contrast=1.08;
     }else if(mode==="performance"){
       this.engine.setHardwareScalingLevel(1.45);
-      this.shadowGenerator.mapSize=1024;
       this.scene.imageProcessingConfiguration.contrast=1.02;
     }else{
       this.engine.setHardwareScalingLevel(1);
-      this.shadowGenerator.mapSize=2048;
       this.scene.imageProcessingConfiguration.contrast=1.12;
     }
     this.engine.resize();
