@@ -2,6 +2,10 @@
 
 A Persian-first 3D browser school-life adventure built with Babylon.js and TypeScript. This repository contains the first playable prototype and the foundations for future story chapters, world regions, weather, minigames and simulation systems.
 
+## Build status
+
+A CI build is configured through GitHub Actions.
+
 ## Run locally
 
 - Install Node.js 20 or newer.
