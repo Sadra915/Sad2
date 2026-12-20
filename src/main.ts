@@ -94,7 +94,8 @@ window.__CBB_GAME__ = {
     x: world.player.position.x,
     y: world.player.position.y,
     z: world.player.position.z
-  })
+  }),
+  meshCount: () => world.scene.meshes.length
 };
 
 const byId = <T extends HTMLElement>(id: string): T => {
