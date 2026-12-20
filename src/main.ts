@@ -11,6 +11,7 @@ declare global {
     __CBB_GAME__?: {
       playerPosition: () => { x: number; y: number; z: number };
       meshCount: () => number;
+      renderProbe: () => unknown;
     };
   }
 }
@@ -96,7 +97,32 @@ window.__CBB_GAME__ = {
     y: world.player.position.y,
     z: world.player.position.z
   }),
-  meshCount: () => world.scene.meshes.length
+  meshCount: () => world.scene.meshes.length,
+  renderProbe: () => {
+    const cameraPosition = world.camera.position;
+    const target = world.camera.getTarget();
+    const ray = world.camera.getForwardRay(600);
+    const hit = world.scene.pickWithRay(ray, mesh => mesh.isPickable);
+    const mesh = hit?.pickedMesh ?? null;
+    const bounds = mesh?.getBoundingInfo().boundingBox;
+    const vec = (value: Vector3) => ({ x: value.x, y: value.y, z: value.z });
+    return {
+      camera: vec(cameraPosition),
+      target: vec(target),
+      forward: vec(world.camera.getDirection(Vector3.Forward())),
+      pickedMesh: mesh?.name ?? null,
+      pickedPoint: hit?.pickedPoint ? vec(hit.pickedPoint) : null,
+      pickedMeshPosition: mesh ? vec(mesh.getAbsolutePosition()) : null,
+      pickedMeshExtents: bounds ? vec(bounds.extendSizeWorld) : null,
+      clearColor: {
+        r: world.scene.clearColor.r,
+        g: world.scene.clearColor.g,
+        b: world.scene.clearColor.b
+      },
+      activeCamera: world.scene.activeCamera?.name ?? null,
+      totalMeshes: world.scene.meshes.length
+    };
+  }
 };
 
 const byId = <T extends HTMLElement>(id: string): T => {
