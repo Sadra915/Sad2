@@ -107,9 +107,9 @@ export class GameWorld {
     this.camera.maxCameraSpeed = 35;
     this.camera.lowerRadiusLimit = 7;
     this.camera.upperRadiusLimit = 22;
-    this.camera.lockedTarget = this.player;
+    this.camera.lockedTarget = this.scene.getMeshByName("player-head")!;
     this.scene.activeCamera = this.camera;
-    this.camera.attachControl(canvas, true);
+    this.camera.attachControl(true);
 
     this.snowCover = MeshBuilder.CreateGround("snow-accumulation", { width: 92, height: 76 }, this.scene);
     this.snowCover.position.set(0, 0.035, 3);
@@ -157,7 +157,7 @@ export class GameWorld {
 
   private createSign(text: string, position: Vector3, width: number, height: number, bg = "#143442"): Mesh {
     const texture = new DynamicTexture("sign-" + text, { width: 1024, height: 256 }, this.scene, true);
-    const ctx = texture.getContext();
+    const ctx = texture.getContext() as unknown as CanvasRenderingContext2D;
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, 1024, 256);
     ctx.strokeStyle = "#81d8d9";
@@ -473,7 +473,7 @@ export class GameWorld {
 
   private createWaterNoise(): DynamicTexture {
     const texture=new DynamicTexture("water-normal-noise",{width:256,height:256},this.scene,false);
-    const ctx=texture.getContext();
+    const ctx=texture.getContext() as unknown as CanvasRenderingContext2D;
     ctx.fillStyle="#8080ff"; ctx.fillRect(0,0,256,256);
     for(let i=0;i<620;i++){
       const x=Math.random()*256, y=Math.random()*256;
@@ -705,7 +705,7 @@ export class GameWorld {
 
   private makeParticleTexture(snow: boolean): DynamicTexture {
     const texture=new DynamicTexture(snow?"snow-flake":"rain-streak",{width:64,height:64},this.scene,true);
-    const ctx=texture.getContext();
+    const ctx=texture.getContext() as unknown as CanvasRenderingContext2D;
     ctx.clearRect(0,0,64,64);
     ctx.fillStyle="rgba(255,255,255,0.95)";
     if(snow){
