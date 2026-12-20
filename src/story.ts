@@ -146,4 +146,27 @@ export class StorySystem {
       toast: "فصل اول به پایان رسید."
     };
   }
+
+  snapshot(): object {
+    return {
+      step: this.step,
+      hasScrewdriver: this.hasScrewdriver,
+      hasLetter: this.hasLetter,
+      metTavakoli: this.metTavakoli,
+      journal: [...this.journal]
+    };
+  }
+
+  restore(value: unknown): void {
+    if (!value || typeof value !== "object") return;
+    const saved = value as {
+      step?: number; hasScrewdriver?: boolean; hasLetter?: boolean;
+      metTavakoli?: boolean; journal?: string[];
+    };
+    if (typeof saved.step === "number") this.step = Math.max(0, Math.min(5, Math.floor(saved.step)));
+    this.hasScrewdriver = Boolean(saved.hasScrewdriver);
+    this.hasLetter = Boolean(saved.hasLetter);
+    this.metTavakoli = Boolean(saved.metTavakoli);
+    if (Array.isArray(saved.journal)) this.journal = saved.journal.filter((item): item is string => typeof item === "string").slice(0, 60);
+  }
 }
