@@ -59,7 +59,7 @@ export class RiggedCharacterSystem {
       const modelRoot = imported.meshes.find(mesh => mesh.parent === null) ?? imported.meshes[0];
       if (!skinnedMesh || !modelRoot) throw new Error("The imported character mesh was not found.");
 
-      wrapper.getChildMeshes().forEach(mesh => mesh.dispose(false, false));
+      wrapper.getChildMeshes().filter(mesh => mesh.name !== "player-camera-anchor").forEach(mesh => mesh.dispose(false, false));
       modelRoot.parent = wrapper;
       modelRoot.position.set(0, 0, 0);
       modelRoot.rotation.set(0, Math.PI, 0);
