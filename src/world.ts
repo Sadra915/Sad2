@@ -50,7 +50,7 @@ export class GameWorld {
   private snowMaterial: PBRMaterial;
   private snowCovers: Mesh[] = [];
   private puddles: Mesh[] = [];
-  private puddleMaterial: PBRMaterial;
+  private puddleMaterial!: PBRMaterial;
   private renderPipeline: DefaultRenderingPipeline;
   private riggedCharacters: RiggedCharacterSystem;
   private city: MegaCityBuilder;
@@ -75,6 +75,11 @@ export class GameWorld {
   private lightingBucket = -1;
   private colliders: Rect[] = [];
   private waterNoise: DynamicTexture;
+  private clouds: TransformNode[] = [];
+  private lightning?: PointLight;
+  private lightningBolt?: Mesh;
+  private lightningFlash = 0;
+  private nextLightning = 8;
 
   constructor(engine: import("@babylonjs/core").Engine, canvas: HTMLCanvasElement) {
     this.engine = engine;
@@ -608,6 +613,92 @@ export class GameWorld {
       load(import.meta.env.BASE_URL + "assets/models/school-chair/","SchoolChair_01.gltf",new Vector3(-27,0.2,0.2),Math.PI,1),
       load(import.meta.env.BASE_URL + "assets/models/school-desk/","SchoolDesk_01.gltf",new Vector3(-27,0,-2.5),Math.PI,1)
     ]);
+  }
+
+  private async loadRiggedCharacters(): Promise<void> {
+    const roles = [
+      { id: "player", root: this.player, height: 1.72, tint: new Color3(0.82,0.88,0.92), width: 0.96 },
+      { id: "akbari", root: this.actors.get("akbari")!.root, height: 1.79, tint: new Color3(0.32,0.21,0.18), width: 1.02 },
+      { id: "khoei", root: this.actors.get("khoei")!.root, height: 1.76, tint: new Color3(0.22,0.43,0.51), width: 0.98 },
+      { id: "rahmani", root: this.actors.get("rahmani")!.root, height: 1.73, tint: new Color3(0.2,0.42,0.3), width: 0.98 },
+      { id: "zakeri", root: this.actors.get("zakeri")!.root, height: 1.77, tint: new Color3(0.39,0.4,0.42), width: 1.17 },
+      { id: "tavakoli", root: this.actors.get("tavakoli")!.root, height: 1.78, tint: new Color3(0.4,0.47,0.52), width: 0.9 },
+      { id: "writing", root: this.actors.get("writing")!.root, height: 1.74, tint: new Color3(0.48,0.32,0.22), width: 0.98 }
+    ];
+    await Promise.all(roles.map(async role => {
+      await this.riggedCharacters.attach(role.id, role.root, role.height, role.tint, role.width);
+      if (this.riggedCharacters.has(role.id)) {
+        this.importedAssets.push("Quaternius humanoid rig: " + role.id);
+      }
+    }));
+  }
+
+  private createWeatherDecals(): void {
+    this.puddleMaterial = this.makePBR("dynamic-puddle-material", new Color3(0.055,0.12,0.16), 0.08, 0.2);
+    this.puddleMaterial.alpha = 0.08;
+    this.puddleMaterial.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHABLEND;
+    const puddleLocations: Array<[number,number,number]> = [
+      [-12,8,2.8],[-8,2,1.8],[5,18,2.5],[20,5,2.2],[32,-12,2.7],
+      [103,8,3.8],[119,18,3.1],[145,3,2.7],[95,-4,2.4],
+      [-118,-10,4.1],[-130,11,3.4],[-102,23,2.8],
+      [495,-42,5.2],[525,-32,4.4],[550,0,3.6],[480,15,3.8],
+      [765,-40,4.3],[820,10,3.6]
+    ];
+    for (const [x,z,radius] of puddleLocations) {
+      const puddle=MeshBuilder.CreateDisc("rain-puddle",{radius,tessellation:32},this.scene);
+      puddle.rotation.x=Math.PI/2;
+      puddle.position.set(x,0.065,z);
+      puddle.material=this.puddleMaterial;
+      puddle.isVisible=false;
+      puddle.receiveShadows=true;
+      this.puddles.push(puddle);
+    }
+
+    const cloudMat=new StandardMaterial("soft-cumulus-material",this.scene);
+    cloudMat.diffuseColor=new Color3(0.83,0.88,0.92);
+    cloudMat.emissiveColor=new Color3(0.18,0.21,0.24);
+    cloudMat.alpha=0.16;
+    cloudMat.disableLighting=true;
+    cloudMat.backFaceCulling=false;
+    for(let i=0;i<11;i++){
+      const root=new TransformNode("weather-cloud-"+i,this.scene);
+      root.position.set(-850+(i%4)*560,145+(i%3)*18,-500+Math.floor(i/4)*340);
+      root.rotation.y=(i%3)*0.45;
+      for(let j=0;j<4;j++){
+        const cloud=MeshBuilder.CreateSphere("cloud-puff",{diameter:1,segments:8},this.scene);
+        cloud.scaling.set(45+(j%2)*18,9+(j%3)*2,22+(j%2)*8);
+        cloud.position.set((j-1.5)*22,Math.sin(j*2)*4,(j%2)*13);
+        cloud.material=cloudMat;
+        cloud.parent=root;
+        cloud.isPickable=false;
+      }
+      this.clouds.push(root);
+    }
+  }
+
+  private triggerLightning(): void {
+    this.lightning?.dispose();
+    this.lightningBolt?.dispose();
+    this.lightning=new PointLight("storm-lightning",new Vector3(
+      this.player.position.x+70+(Math.random()-0.5)*180,
+      145,
+      this.player.position.z-80+(Math.random()-0.5)*180
+    ),this.scene);
+    this.lightning.diffuse=new Color3(0.72,0.83,1);
+    this.lightning.intensity=18;
+    this.lightning.range=520;
+    const x=this.lightning.position.x,z=this.lightning.position.z;
+    const points=[
+      new Vector3(x,145,z),
+      new Vector3(x-9,108,z+6),
+      new Vector3(x+4,84,z+11),
+      new Vector3(x-11,48,z+19),
+      new Vector3(x-5,0.8,z+22)
+    ];
+    this.lightningBolt=MeshBuilder.CreateLines("lightning-bolt",{points},this.scene);
+    this.lightningBolt.color=new Color3(0.72,0.87,1);
+    this.lightningFlash=0.18;
+    this.nextLightning=this.elapsed+8+Math.random()*18;
   }
 
   update(dtRaw: number, input: MovementInput): void {
