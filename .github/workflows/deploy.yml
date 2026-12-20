@@ -32,8 +32,16 @@ jobs:
         run: npm run build
       - name: Install Chromium for runtime smoke tests
         run: npx playwright install --with-deps chromium
-      - name: Verify the browser game actually starts and accepts input
+      - name: Verify the rendered scene, controls and HUD in Chromium
         run: npm run test:browser
+      - name: Upload rendered-frame and layout diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: campus-visual-diagnostics
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Upload browser build artifact
         uses: actions/upload-artifact@v4
         with:
