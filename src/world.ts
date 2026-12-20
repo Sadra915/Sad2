@@ -189,6 +189,7 @@ export class GameWorld {
     await this.enableHavok();
     await this.loadSchoolAssets();
     await this.loadRiggedCharacters();
+    this.createWeatherDecals();
     this.updateLighting();
   }
 
