@@ -37,6 +37,7 @@ export class GameWorld {
 
   private shadowGenerator: ShadowGenerator;
   private sun: DirectionalLight;
+  private ambientLight: HemisphericLight;
   private skyMaterial: StandardMaterial;
   private groundMaterial: PBRMaterial;
   private roadMaterial: PBRMaterial;
@@ -68,10 +69,10 @@ export class GameWorld {
     this.scene.fogColor = new Color3(0.54, 0.67, 0.72);
     this.scene.skipPointerMovePicking = true;
 
-    const hemi = new HemisphericLight("soft-sky-light", new Vector3(0, 1, 0), this.scene);
-    hemi.intensity = 0.78;
-    hemi.diffuse = new Color3(0.8, 0.88, 1);
-    hemi.groundColor = new Color3(0.2, 0.24, 0.28);
+    this.ambientLight = new HemisphericLight("soft-sky-light", new Vector3(0, 1, 0), this.scene);
+    this.ambientLight.intensity = 0.78;
+    this.ambientLight.diffuse = new Color3(0.8, 0.88, 1);
+    this.ambientLight.groundColor = new Color3(0.2, 0.24, 0.28);
     this.sun = new DirectionalLight("late-morning-sun", new Vector3(-0.45, -1, 0.34), this.scene);
     this.sun.position = new Vector3(60, 100, -40);
     this.sun.intensity = 2.0;
@@ -249,6 +250,7 @@ export class GameWorld {
     this.box("volleyball-net-top", new Vector3(0, 2.35, 45), new Vector3(0.14, 0.12, 25), this.makePBR("net-top", new Color3(0.88, 0.88, 0.82), 0.4), false);
     for (const x of [-0.15, 0.15]) this.box("net-post", new Vector3(x, 1.2, 45), new Vector3(0.12, 2.4, 0.12), trim, false);
     this.colliders.push({ x: 0, z: -26, w: 48, d: 25 });
+    this.colliders.push({ x: 27, z: -15, w: 19, d: 20 });
     void main;
   }
 
@@ -277,6 +279,7 @@ export class GameWorld {
     ];
     buildings.forEach((b, idx) => {
       this.box("town-building-" + idx, new Vector3(b.x, b.h / 2, b.z), new Vector3(b.w, b.h, b.d), b.m);
+      this.colliders.push({x:b.x,z:b.z,w:b.w,d:b.d});
       this.box("town-roof-" + idx, new Vector3(b.x, b.h + 0.15, b.z), new Vector3(b.w + 0.6, 0.3, b.d + 0.6), this.makePBR("roof-" + idx, new Color3(0.18, 0.22, 0.24), 0.76));
       for (let y = 2.6; y < b.h - 1; y += 3) {
         for (let x = b.x - b.w / 2 + 2.5; x < b.x + b.w / 2 - 1; x += 4.5) {
@@ -552,6 +555,8 @@ export class GameWorld {
     const magnitude=Math.hypot(moveX,moveZ);
     const direction=magnitude>0?new Vector3(moveX/magnitude,0,moveZ/magnitude):Vector3.Zero();
     const speed=input.sprint?9.1:5.1;
+    const previousX=this.player.position.x;
+    const previousZ=this.player.position.z;
     this.velocity.x+=(direction.x*speed-this.velocity.x)*Math.min(1,dt*9.5);
     this.velocity.z+=(direction.z*speed-this.velocity.z)*Math.min(1,dt*9.5);
     if(magnitude===0){
@@ -565,6 +570,24 @@ export class GameWorld {
     this.verticalVelocity-=22.5*dt;
     this.player.position.x+=this.velocity.x*dt;
     this.player.position.z+=this.velocity.z*dt;
+    for(const obstacle of this.colliders){
+      const halfW=obstacle.w/2+0.48;
+      const halfD=obstacle.d/2+0.48;
+      const insideX=Math.abs(this.player.position.x-obstacle.x)<halfW;
+      const insideZ=Math.abs(this.player.position.z-obstacle.z)<halfD;
+      if(insideX&&insideZ){
+        const prevInsideX=Math.abs(previousX-obstacle.x)<halfW;
+        const prevInsideZ=Math.abs(previousZ-obstacle.z)<halfD;
+        if(!prevInsideX) this.player.position.x=previousX;
+        else if(!prevInsideZ) this.player.position.z=previousZ;
+        else {
+          const pushX=halfW-Math.abs(this.player.position.x-obstacle.x);
+          const pushZ=halfD-Math.abs(this.player.position.z-obstacle.z);
+          if(pushX<pushZ) this.player.position.x=obstacle.x+Math.sign(this.player.position.x-obstacle.x||1)*halfW;
+          else this.player.position.z=obstacle.z+Math.sign(this.player.position.z-obstacle.z||1)*halfD;
+        }
+      }
+    }
     this.player.position.y+=this.verticalVelocity*dt;
     if(this.player.position.y<=0){
       this.player.position.y=0;
@@ -607,6 +630,10 @@ export class GameWorld {
     if(this.weatherParticles){
       this.weatherParticles.emitter=this.player.position.clone();
     }
+    if(this.weather==="snow"){
+      this.snowCover.position.x=this.player.position.x;
+      this.snowCover.position.z=this.player.position.z;
+    }
     const lightingBucket=Math.floor(this.elapsed/5);
     if(lightingBucket!==this.lightingBucket){this.lightingBucket=lightingBucket;this.updateLighting();}
   }
@@ -618,6 +645,7 @@ export class GameWorld {
     this.sun.direction=new Vector3(-0.35,-1,0.22+Math.cos(hour/24*Math.PI*2)*0.25);
     this.sun.diffuse=Color3.Lerp(new Color3(0.95,0.52,0.32),new Color3(1,0.91,0.77),daylight);
     this.scene.fogColor=Color3.Lerp(new Color3(0.08,0.13,0.2),new Color3(0.55,0.67,0.73),daylight);
+    this.ambientLight.intensity=0.16+0.62*daylight;
     this.scene.fogDensity=this.weather==="fog"?0.009:(this.weather==="storm"?0.0032:0.0014);
     this.skyMaterial.emissiveColor=Color3.Lerp(new Color3(0.025,0.05,0.1),new Color3(0.28,0.48,0.62),daylight);
   }
