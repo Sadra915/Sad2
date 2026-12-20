@@ -23,8 +23,20 @@ test("the 3D world starts and the player responds to keyboard movement", async (
   expect(meshes).toBeGreaterThan(100);
 
   await page.keyboard.down("w");
-  await page.waitForTimeout(900);
-  await page.keyboard.up("w");
+  try {
+    await page.waitForFunction(
+      (startZ) => {
+        const game = (window as unknown as {
+          __CBB_GAME__?: { playerPosition: () => { x: number; y: number; z: number } }
+        }).__CBB_GAME__;
+        return !!game && game.playerPosition().z > startZ + 0.2;
+      },
+      before!.z,
+      { timeout: 8000, polling: "raf" }
+    );
+  } finally {
+    await page.keyboard.up("w");
+  }
   const after = await page.evaluate(() =>
     (window as unknown as { __CBB_GAME__?: { playerPosition: () => { x: number; y: number; z: number } } })
       .__CBB_GAME__?.playerPosition()
@@ -32,7 +44,12 @@ test("the 3D world starts and the player responds to keyboard movement", async (
 
   expect(after).toBeTruthy();
   expect(after!.z).toBeGreaterThan(before!.z + 0.2);
-  await page.waitForTimeout(500);
+
+  await page.locator("#activities-toggle").click();
+  await page.locator('[data-mini="math"]').click();
+  await expect(page.locator("#minigame-panel")).toBeVisible();
+  await expect(page.locator("#minigame-panel h2")).toContainText("چالش ریاضی");
+  await page.waitForTimeout(300);
   expect(pageErrors).toEqual([]);
 });
 
