@@ -78,6 +78,7 @@ export class GameWorld {
   private colliders: Rect[] = [];
   private waterNoise: DynamicTexture;
   private clouds: TransformNode[] = [];
+  private cloudMaterial?: StandardMaterial;
   private lightning?: PointLight;
   private lightningBolt?: Mesh;
   private lightningFlash = 0;
@@ -703,12 +704,12 @@ export class GameWorld {
       this.puddles.push(puddle);
     }
 
-    const cloudMat=new StandardMaterial("soft-cumulus-material",this.scene);
-    cloudMat.diffuseColor=new Color3(0.83,0.88,0.92);
-    cloudMat.emissiveColor=new Color3(0.18,0.21,0.24);
-    cloudMat.alpha=0.16;
-    cloudMat.disableLighting=true;
-    cloudMat.backFaceCulling=false;
+    this.cloudMaterial=new StandardMaterial("soft-cumulus-material",this.scene);
+    this.cloudMaterial.diffuseColor=new Color3(0.83,0.88,0.92);
+    this.cloudMaterial.emissiveColor=new Color3(0.18,0.21,0.24);
+    this.cloudMaterial.alpha=0.12;
+    this.cloudMaterial.disableLighting=true;
+    this.cloudMaterial.backFaceCulling=false;
     for(let i=0;i<11;i++){
       const root=new TransformNode("weather-cloud-"+i,this.scene);
       root.position.set(-850+(i%4)*560,145+(i%3)*18,-500+Math.floor(i/4)*340);
@@ -717,7 +718,7 @@ export class GameWorld {
         const cloud=MeshBuilder.CreateSphere("cloud-puff",{diameter:1,segments:8},this.scene);
         cloud.scaling.set(45+(j%2)*18,9+(j%3)*2,22+(j%2)*8);
         cloud.position.set((j-1.5)*22,Math.sin(j*2)*4,(j%2)*13);
-        cloud.material=cloudMat;
+        cloud.material=this.cloudMaterial;
         cloud.parent=root;
         cloud.isPickable=false;
       }
@@ -905,47 +906,109 @@ export class GameWorld {
 
   setWeather(type: WeatherType): void {
     this.weather=type;
-    const wet = type==="rain" || type==="storm";
-    this.roadMaterial.roughness = wet ? 0.27 : (type==="snow" ? 0.62 : 0.93);
-    this.roadMaterial.metallic = wet ? 0.14 : 0;
+    const wet=type==="rain"||type==="storm";
+    const snow=type==="snow";
+    const storm=type==="storm";
+
     this.weatherParticles?.stop();
     this.weatherParticles?.dispose();
     this.weatherParticles=undefined;
-    this.snowCover.isVisible=type==="snow";
+
+    this.roadMaterial.roughness=wet?0.2:(snow?0.7:0.93);
+    this.roadMaterial.metallic=wet?0.18:0;
+    this.roadMaterial.albedoColor=wet?new Color3(0.075,0.095,0.11):(snow?new Color3(0.22,0.26,0.29):new Color3(0.12,0.15,0.17));
+    this.puddleMaterial.alpha=wet?0.15+this.weatherIntensity*0.48:Math.max(0.04,this.puddleMaterial.alpha);
+    this.puddles.forEach(puddle=>puddle.isVisible=wet||this.puddleMaterial.alpha>0.2);
+    if(this.cloudMaterial){
+      const cloudAlpha:Record<WeatherType,number>={clear:0.07,cloudy:0.34,rain:0.54,storm:0.76,fog:0.62,snow:0.48};
+      this.cloudMaterial.alpha=cloudAlpha[type];
+      this.cloudMaterial.diffuseColor=storm?new Color3(0.32,0.38,0.48):snow?new Color3(0.78,0.84,0.91):new Color3(0.83,0.88,0.92);
+      this.cloudMaterial.emissiveColor=storm?new Color3(0.035,0.045,0.07):new Color3(0.14,0.18,0.21);
+    }
+
+    if(this.waterMaterial){
+      this.waterMaterial.windForce=2.2+this.windSpeed*(storm?1.5:wet?1.05:0.65);
+      this.waterMaterial.waveHeight=storm?0.9:(wet?0.52:snow?0.26:0.22);
+      this.waterMaterial.bumpHeight=storm?0.78:(wet?0.58:0.38);
+      this.waterMaterial.windDirection.copyFrom(this.windDirection);
+      this.waterMaterial.colorBlendFactor=storm?0.32:0.18;
+      this.waterMaterial.waterColor=storm?new Color3(0.018,0.075,0.11):new Color3(0.035,0.19,0.24);
+    }
+
     if(type==="clear"){
-      this.scene.fogDensity=0.0014;
-    } else if(type==="cloudy"){
-      this.sun.intensity=0.95;
-      this.scene.fogDensity=0.0022;
-    } else if(type==="fog"){
-      this.scene.fogDensity=0.009;
-    } else if(type==="rain"||type==="storm"||type==="snow"){
-      const isSnow=type==="snow";
-      const texture=this.makeParticleTexture(isSnow);
-      const particles=new ParticleSystem("weather-"+type,type==="storm"?2300:1500,this.scene);
+      this.scene.fogDensity=0.0012;
+      if(this.temperature>0)this.snowAccumulation=Math.max(0,this.snowAccumulation-0.01);
+    }else if(type==="cloudy"){
+      this.scene.fogDensity=0.002;
+    }else if(type==="fog"){
+      this.scene.fogDensity=0.0095;
+    }else if(wet||snow){
+      const texture=this.makeParticleTexture(snow);
+      const gpuSupported=GPUParticleSystem.IsSupported;
+      const capacity=gpuSupported?(storm?48000:snow?22000:36000):(storm?3200:snow?2200:2800);
+      const particles:ParticleSystem|GPUParticleSystem=gpuSupported
+        ?new GPUParticleSystem("weather-"+type,{capacity,randomTextureSize:256},this.scene)
+        :new ParticleSystem("weather-"+type,capacity,this.scene);
       particles.particleTexture=texture;
       particles.emitter=this.player.position.clone();
-      particles.minEmitBox=new Vector3(-18,8,-18);
-      particles.maxEmitBox=new Vector3(18,19,18);
-      particles.minLifeTime=isSnow?3.5:0.35;
-      particles.maxLifeTime=isSnow?7:0.9;
-      particles.minSize=isSnow?0.035:0.012;
-      particles.maxSize=isSnow?0.12:0.04;
-      particles.emitRate=type==="storm"?1900:(isSnow?440:1200);
-      particles.direction1=isSnow?new Vector3(-0.35,-1,-0.2):new Vector3(-0.12,-1,-0.12);
-      particles.direction2=isSnow?new Vector3(0.5,-0.25,0.4):new Vector3(0.12,-1,0.12);
-      particles.gravity=isSnow?new Vector3(0,-0.45,0):new Vector3(0,-8,0);
+      const spread=snow?24:21;
+      particles.minEmitBox=new Vector3(-spread,7,-spread);
+      particles.maxEmitBox=new Vector3(spread,23,spread);
+      particles.minLifeTime=snow?4.5:0.38;
+      particles.maxLifeTime=snow?9:1.05;
+      particles.minSize=snow?0.028:0.012;
+      particles.maxSize=snow?0.115:0.045;
+      particles.emitRate=(storm?2400:snow?850:1750)*this.weatherIntensity;
+      particles.direction1=snow
+        ?new Vector3(-0.3-this.windDirection.x*0.45,-1,-0.2-this.windDirection.y*0.45)
+        :new Vector3(-0.12-this.windDirection.x*0.25,-1,-0.08-this.windDirection.y*0.25);
+      particles.direction2=snow
+        ?new Vector3(0.45+this.windDirection.x*0.55,-0.22,0.42+this.windDirection.y*0.55)
+        :new Vector3(0.18+this.windDirection.x*0.25,-1,0.18+this.windDirection.y*0.25);
+      particles.gravity=snow?new Vector3(0,-0.28,0):new Vector3(0,-11,0);
       particles.minAngularSpeed=0;
-      particles.maxAngularSpeed=isSnow?2:0.2;
-      particles.color1=isSnow?new Color4(0.88,0.95,1,0.9):new Color4(0.52,0.73,0.86,0.68);
-      particles.color2=isSnow?new Color4(1,1,1,0.95):new Color4(0.8,0.9,1,0.55);
+      particles.maxAngularSpeed=snow?2.8:0.32;
+      particles.color1=snow?new Color4(0.9,0.96,1,0.96):new Color4(0.52,0.71,0.84,0.68);
+      particles.color2=snow?new Color4(1,1,1,0.96):new Color4(0.8,0.9,1,0.55);
       particles.colorDead=new Color4(0.7,0.82,0.9,0);
       particles.start();
       this.weatherParticles=particles;
-      this.scene.fogDensity=type==="storm"?0.0038:0.0022;
-      if(type==="storm") this.sun.intensity=0.55;
+      this.scene.fogDensity=storm?0.0048:wet?0.0028:0.0022;
+      if(snow)this.snowAccumulation=Math.max(this.snowAccumulation,0.08);
     }
+
+    if(this.lightning){
+      this.lightning.dispose();this.lightning=undefined;
+      this.lightningBolt?.dispose();this.lightningBolt=undefined;
+      this.lightningFlash=0;
+    }
+    this.nextLightning=this.elapsed+5+Math.random()*10;
+    this.snowCovers.forEach(cover=>cover.isVisible=this.snowAccumulation>0.015);
     this.updateLighting();
+  }
+
+  setWeatherIntensity(value:number):void{
+    this.weatherIntensity=Math.max(0.05,Math.min(1,Number.isFinite(value)?value:0.72));
+    this.setWeather(this.weather);
+  }
+
+  setWindSpeed(value:number):void{
+    this.windSpeed=Math.max(0,Math.min(20,Number.isFinite(value)?value:2.8));
+    const angle=Math.PI*0.32+(this.windSpeed*0.017);
+    this.windDirection.set(Math.cos(angle),Math.sin(angle));
+    if(this.waterMaterial){
+      this.waterMaterial.windForce=2+this.windSpeed*(this.weather==="storm"?1.5:0.7);
+      this.waterMaterial.windDirection.copyFrom(this.windDirection);
+    }
+    if(this.weather==="rain"||this.weather==="storm"||this.weather==="snow")this.setWeather(this.weather);
+  }
+
+  setTemperature(value:number):void{
+    this.temperature=Math.max(-20,Math.min(40,Number.isFinite(value)?value:14));
+    if(this.temperature>0&&this.weather!=="snow"){
+      this.snowAccumulation=Math.max(0,this.snowAccumulation-0.025*(this.temperature/10));
+    }
+    this.snowMaterial.albedoColor=this.temperature<0?new Color3(0.91,0.96,1):new Color3(0.82,0.9,0.96);
   }
 
   private makeParticleTexture(snow: boolean): DynamicTexture {
@@ -965,10 +1028,14 @@ export class GameWorld {
   }
 
   moveToZone(zone: ZoneId): void {
-    const positions: Record<ZoneId,Vector3>={
+    const positions:Record<ZoneId,Vector3>={
       school:new Vector3(0,0,24),
       town:new Vector3(118,0,7),
-      park:new Vector3(-120,0,26)
+      park:new Vector3(-120,0,26),
+      city:new Vector3(510,0,35),
+      residential:new Vector3(180,0,190),
+      industrial:new Vector3(850,0,0),
+      waterfront:new Vector3(510,0,-420)
     };
     this.player.position.copyFrom(positions[zone]);
     this.characterController?.setPosition(this.player.position.add(new Vector3(0,0.9,0)));
@@ -977,14 +1044,27 @@ export class GameWorld {
   }
 
   getZone(): ZoneId {
-    if(this.player.position.x>70) return "town";
-    if(this.player.position.x< -70) return "park";
+    const x=this.player.position.x,z=this.player.position.z;
+    if(x>=760&&x<=1000)return "industrial";
+    if(x>260&&z<-330&&z>-500)return "waterfront";
+    if(x>=300&&x<760)return "city";
+    if(x>=150&&x<300&&z>90)return "residential";
+    if(x>70&&x<190)return "town";
+    if(x< -70)return "park";
     return "school";
   }
 
   getZoneName(): string {
-    const zone=this.getZone();
-    return zone==="school"?"محوطهٔ مدرسه":zone==="town"?"مرکز شهر":"پارک و رودخانه";
+    const names:Record<ZoneId,string>={
+      school:"محوطهٔ مدرسه",
+      town:"بازار قدیمی",
+      park:"پارک رودخانه",
+      city:"مرکز شهر ملاکلا",
+      residential:"محلهٔ مسکونی",
+      industrial:"ناحیهٔ صنعتی",
+      waterfront:"ساحل رودخانه"
+    };
+    return names[this.getZone()];
   }
 
   getNearestTarget(): InteractionTarget {
@@ -1020,17 +1100,54 @@ export class GameWorld {
   setQuality(mode: "high"|"ultra"|"balanced"|"performance"): void {
     if(mode==="ultra"){
       this.engine.setHardwareScalingLevel(0.75);
-      this.scene.imageProcessingConfiguration.contrast=1.18;
+      this.renderPipeline.samples=4;
+      this.renderPipeline.bloomEnabled=true;
+      this.renderPipeline.bloomWeight=0.32;
+      this.renderPipeline.bloomKernel=72;
+      this.renderPipeline.depthOfFieldEnabled=true;
+      this.renderPipeline.chromaticAberrationEnabled=true;
+      this.renderPipeline.chromaticAberration.aberrationAmount=18;
+      this.renderPipeline.sharpenEnabled=true;
+      this.renderPipeline.sharpen.edgeAmount=0.32;
+      this.renderPipeline.vignetteEnabled=true;
+      this.scene.imageProcessingConfiguration.contrast=1.2;
+      this.scene.imageProcessingConfiguration.exposure=1.12;
     }else if(mode==="balanced"){
-      this.engine.setHardwareScalingLevel(1.1);
+      this.engine.setHardwareScalingLevel(1.05);
+      this.renderPipeline.samples=2;
+      this.renderPipeline.bloomEnabled=true;
+      this.renderPipeline.bloomWeight=0.2;
+      this.renderPipeline.depthOfFieldEnabled=false;
+      this.renderPipeline.chromaticAberrationEnabled=false;
+      this.renderPipeline.sharpenEnabled=true;
+      this.renderPipeline.vignetteEnabled=true;
       this.scene.imageProcessingConfiguration.contrast=1.08;
+      this.scene.imageProcessingConfiguration.exposure=1;
     }else if(mode==="performance"){
-      this.engine.setHardwareScalingLevel(1.45);
+      this.engine.setHardwareScalingLevel(1.5);
+      this.renderPipeline.samples=1;
+      this.renderPipeline.bloomEnabled=false;
+      this.renderPipeline.depthOfFieldEnabled=false;
+      this.renderPipeline.chromaticAberrationEnabled=false;
+      this.renderPipeline.sharpenEnabled=false;
+      this.renderPipeline.vignetteEnabled=false;
       this.scene.imageProcessingConfiguration.contrast=1.02;
+      this.scene.imageProcessingConfiguration.exposure=1;
     }else{
       this.engine.setHardwareScalingLevel(1);
+      this.renderPipeline.samples=2;
+      this.renderPipeline.bloomEnabled=true;
+      this.renderPipeline.bloomWeight=0.22;
+      this.renderPipeline.depthOfFieldEnabled=false;
+      this.renderPipeline.chromaticAberrationEnabled=false;
+      this.renderPipeline.sharpenEnabled=true;
+      this.renderPipeline.vignetteEnabled=true;
       this.scene.imageProcessingConfiguration.contrast=1.12;
+      this.scene.imageProcessingConfiguration.exposure=1.04;
     }
+    this.scene.materials.forEach(material=>{
+      if(material instanceof PBRMaterial)material.environmentIntensity=mode==="ultra"?0.78:mode==="performance"?0.34:0.55;
+    });
     this.engine.resize();
   }
 
