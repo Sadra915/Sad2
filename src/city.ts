@@ -101,6 +101,7 @@ export class MegaCityBuilder {
       for(let z=top;z<top+rows*pitch;z+=86){
         this.box("lane-dash-ns",new Vector3(x,0.055,z),new Vector3(0.17,0.018,5.6),marking,false);
       }
+      await nextCityBuildFrame();
     }
     for(let j=0;j<=rows;j++){
       const z=top+j*pitch;
@@ -112,6 +113,7 @@ export class MegaCityBuilder {
       for(let x=left;x<left+columns*pitch;x+=86){
         this.box("lane-dash-ew",new Vector3(x,0.056,z),new Vector3(5.6,0.018,0.17),marking,false);
       }
+      await nextCityBuildFrame();
     }
     await nextCityBuildFrame();
 
@@ -171,6 +173,7 @@ export class MegaCityBuilder {
                 addWindow(x-bw/2-0.08,floor+0.95,z+col*(bd/3.6),new Vector3(1.7,1.45,0.12),-Math.PI/2);
               }
             }
+            await nextCityBuildFrame();
           }
           if(!industrial&&h>17&&buildingId%2===0){
             for(const side of [-1,1]){
@@ -186,8 +189,8 @@ export class MegaCityBuilder {
             this.box("rooftop-vent-"+buildingId,new Vector3(x+bw*0.22,h+0.55,z-bd*0.18),new Vector3(1.8,0.9,1.4),metal,false);
           }
           buildingId++;
+          await nextCityBuildFrame();
         }
-        await nextCityBuildFrame();
       }
     }
 
@@ -234,14 +237,16 @@ export class MegaCityBuilder {
         this.streetLight(x+street/2+2,z+street/2+2);
         this.streetLight(x-street/2-2,z-street/2-2);
       }
+      await nextCityBuildFrame();
     }
     for(let i=0;i<34;i++){
       const x=left+28+(i%9)*pitch;
       const z=top+28+Math.floor(i/9)*pitch;
       if(i%4===0)this.tree(x,z,0.8);
+      if(i%4===0) await nextCityBuildFrame();
     }
     await nextCityBuildFrame();
-    this.buildTrafficVehicles();
+    await this.buildTrafficVehicles();
     await nextCityBuildFrame();
   }
 
@@ -274,7 +279,7 @@ export class MegaCityBuilder {
     this.cityMeshes.push(pole);
   }
 
-  private buildTrafficVehicles():void{
+  private async buildTrafficVehicles():Promise<void>{
     const colors=[new Color3(0.65,0.13,0.09),new Color3(0.12,0.22,0.28),new Color3(0.68,0.68,0.63),new Color3(0.16,0.33,0.24),new Color3(0.12,0.12,0.13)];
     const wheelMat=this.pbr("vehicle-tyre",new Color3(0.025,0.032,0.038),0.95);
     const glass=this.pbr("vehicle-glass",new Color3(0.055,0.15,0.2),0.14,0.25);
@@ -302,6 +307,7 @@ export class MegaCityBuilder {
       if(i<7){
         this.vehicles.push({root,speed:5.5+(i%3)*1.6,axis:"x",low:175,high:870,fixed:z});
       }
+      await nextCityBuildFrame();
     }
   }
 
