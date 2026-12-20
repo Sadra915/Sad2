@@ -30,6 +30,10 @@ jobs:
         run: npm install
       - name: Type-check and bundle game
         run: npm run build
+      - name: Install Chromium for runtime smoke tests
+        run: npx playwright install --with-deps chromium
+      - name: Verify the browser game actually starts and accepts input
+        run: npm run test:browser
       - name: Upload browser build artifact
         uses: actions/upload-artifact@v4
         with:
