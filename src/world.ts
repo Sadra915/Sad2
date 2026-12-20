@@ -187,8 +187,11 @@ export class GameWorld {
     this.createStreetProps();
     this.setupWater();
     this.city = new MegaCityBuilder(this.scene, this.shadowGenerator, this.roadMaterial);
-    this.city.build(this.waterMaterial);
-    this.colliders.push(...this.city.obstacles);
+    void this.city.build(this.waterMaterial).then(() => {
+      this.colliders.push(...this.city.obstacles);
+    }).catch(error => {
+      console.warn("The Malakla city district could not finish building.", error);
+    });
     this.riggedCharacters = new RiggedCharacterSystem(this.scene, this.shadowGenerator);
     this.createWeatherDecals();
   }
