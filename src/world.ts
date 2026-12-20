@@ -122,6 +122,9 @@ export class GameWorld {
     this.skyMaterial.disableLighting = true;
     this.skyMaterial.emissiveColor = new Color3(0.24, 0.42, 0.56);
     sky.material = this.skyMaterial;
+    // The old inside-facing box sky was covering most of the view as dark
+    // polygon faces on several mobile/WebGL implementations. Use clearColor.
+    sky.isVisible = false;
     sky.isPickable = false;
 
     this.groundMaterial = this.makePBR("courtyard-stone", new Color3(0.34, 0.39, 0.4), 0.88);
@@ -981,7 +984,13 @@ export class GameWorld {
     this.scene.fogDensity=this.weather==="fog"?0.009:(this.weather==="storm"?0.0045:(this.weather==="rain"?0.0026:0.0014));
     if(this.weather==="cloudy")this.sun.intensity*=0.78;
     this.sun.intensity*=Math.max(0.72,1-(this.temperature<0?0.08:0));
-    this.skyMaterial.emissiveColor=Color3.Lerp(new Color3(0.025,0.05,0.1),new Color3(0.28,0.48,0.62),daylight);
+    const skyColor=Color3.Lerp(
+      new Color3(0.025,0.055,0.11),
+      new Color3(0.48,0.68,0.8),
+      daylight
+    );
+    this.scene.clearColor=new Color4(skyColor.r,skyColor.g,skyColor.b,1);
+    this.skyMaterial.emissiveColor=skyColor;
   }
 
   setWeather(type: WeatherType): void {
