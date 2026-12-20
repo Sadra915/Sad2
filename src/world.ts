@@ -3,7 +3,7 @@ import {
   PBRMaterial, StandardMaterial, HemisphericLight, DirectionalLight, ShadowGenerator,
   FollowCamera, ParticleSystem, DynamicTexture, Texture, SceneLoader, Mesh
 } from "@babylonjs/core";
-import { WaterMaterial } from "@babylonjs/materials/water";
+import { WaterMaterial } from "@babylonjs/materials/water/waterMaterial";
 import { HavokPlugin } from "@babylonjs/core/Physics/v2/Plugins/havokPlugin";
 import { PhysicsAggregate } from "@babylonjs/core/Physics/v2/physicsAggregate";
 import { PhysicsShapeType } from "@babylonjs/core/Physics/v2/IPhysicsEnginePlugin";
@@ -500,6 +500,13 @@ export class GameWorld {
     this.waterMaterial.waterColor=new Color3(0.035,0.19,0.24);
     this.waterMaterial.windDirection=new Vector2(0.72,0.34);
     this.waterMaterial.addToRenderList(this.scene.meshes.find(m=>m.name==="sky-dome")!);
+    for(const mesh of this.scene.meshes){
+      if(mesh===water||mesh.name==="sky-dome") continue;
+      const p=mesh.getAbsolutePosition();
+      if(p.x>-165&&p.x<-78&&p.z>-40&&p.z<38&&p.y>0.08){
+        this.waterMaterial.addToRenderList(mesh);
+      }
+    }
     water.material=this.waterMaterial;
     water.receiveShadows=true;
   }
