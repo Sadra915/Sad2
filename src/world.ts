@@ -705,11 +705,13 @@ export class GameWorld {
     const dt=Math.min(Math.max(dtRaw,0),0.05);
     this.elapsed+=dt;
     this.dayTime=(this.dayTime+dt/180)%24;
+    this.city.update(dt,this.elapsed,this.windSpeed/5);
     const moveX=(input.right?1:0)-(input.left?1:0);
     const moveZ=(input.forward?1:0)-(input.back?1:0);
     const magnitude=Math.hypot(moveX,moveZ);
     const direction=magnitude>0?new Vector3(moveX/magnitude,0,moveZ/magnitude):Vector3.Zero();
     const speed=input.sprint?9.1:5.1;
+    this.riggedCharacters.update("player",magnitude>0.08?(input.sprint?"run":"walk"):"idle",this.elapsed,1);
     const previousX=this.player.position.x;
     const previousZ=this.player.position.z;
     this.velocity.x+=(direction.x*speed-this.velocity.x)*Math.min(1,dt*9.5);
@@ -749,15 +751,17 @@ export class GameWorld {
       this.verticalVelocity=0;
       this.grounded=true;
     }
-    this.player.position.x=Math.max(-165,Math.min(165,this.player.position.x));
-    this.player.position.z=Math.max(-145,Math.min(145,this.player.position.z));
+    this.player.position.x=Math.max(-1000,Math.min(1000,this.player.position.x));
+    this.player.position.z=Math.max(-760,Math.min(760,this.player.position.z));
     if(magnitude>0.08) this.player.rotation.y=Math.atan2(this.velocity.x,this.velocity.z);
 
     const principal=this.actors.get("zakeri");
+    let principalDistance=999;
     if(principal){
       const dx=this.player.position.x-principal.root.position.x;
       const dz=this.player.position.z-principal.root.position.z;
       const dist=Math.hypot(dx,dz);
+      principalDistance=dist;
       const insideSchool=this.player.position.x>-45&&this.player.position.x<45&&this.player.position.z>-10&&this.player.position.z<68;
       if(insideSchool&&input.sprint&&dist<17){
         const inv=1/Math.max(dist,0.001);
@@ -776,18 +780,51 @@ export class GameWorld {
       }
     }
     this.principalCaughtCooldown=Math.max(0,this.principalCaughtCooldown-dt);
+    this.riggedCharacters.update("zakeri",principalDistance<17?"run":"idle",this.elapsed,principalDistance<17?1:0.6);
 
     for(const actor of this.actors.values()){
       if(actor.id==="zakeri") continue;
       actor.root.position.y=Math.sin(this.elapsed*1.6+actor.pace*7)*0.025;
       actor.root.rotation.y=Math.sin(this.elapsed*0.35+actor.pace*4)*0.08;
+      const distance=Vector3.Distance(this.player.position,actor.root.position);
+      this.riggedCharacters.update(actor.id,distance<7?"talk":"idle",this.elapsed,0.65);
     }
-    if(this.weatherParticles){
-      this.weatherParticles.emitter=this.player.position.clone();
-    }
+
+    if(this.weatherParticles)this.weatherParticles.emitter=this.player.position.clone();
     if(this.weather==="snow"){
-      this.snowCover.position.x=this.player.position.x;
-      this.snowCover.position.z=this.player.position.z;
+      this.snowAccumulation=Math.min(1,this.snowAccumulation+dt*0.012*this.weatherIntensity);
+    }else if(this.temperature>0){
+      this.snowAccumulation=Math.max(0,this.snowAccumulation-dt*0.0015*(this.temperature/10));
+    }
+    this.snowMaterial.alpha=0.1+this.snowAccumulation*0.72;
+    for(const cover of this.snowCovers)cover.isVisible=this.snowAccumulation>0.015;
+    const wetWeather=this.weather==="rain"||this.weather==="storm";
+    this.puddleMaterial.alpha=wetWeather?Math.min(0.7,0.12+this.weatherIntensity*0.56):Math.max(0,this.puddleMaterial.alpha-dt*0.04);
+    this.puddles.forEach(puddle=>puddle.isVisible=this.puddleMaterial.alpha>0.16);
+    this.clouds.forEach((cloud,index)=>{
+      cloud.position.x+=dt*(0.6+this.windSpeed*0.08);
+      if(cloud.position.x>1100)cloud.position.x=-1100;
+      cloud.position.z+=Math.sin(this.elapsed*0.06+index)*dt*0.5;
+    });
+    if(this.waterMaterial){
+      const storm=this.weather==="storm";
+      this.waterMaterial.windForce=2.2+this.windSpeed*(storm?1.5:0.75);
+      this.waterMaterial.waveHeight=storm?0.82:(wetWeather?0.48:0.25);
+      this.waterMaterial.bumpHeight=storm?0.75:0.42;
+      this.waterMaterial.windDirection.copyFrom(this.windDirection);
+      this.waterNoise.uOffset=(this.waterNoise.uOffset+dt*0.012*this.windSpeed)%1;
+      this.waterNoise.vOffset=(this.waterNoise.vOffset+dt*0.006*this.windSpeed)%1;
+    }
+    if(this.weather==="storm"){
+      if(this.elapsed>=this.nextLightning)this.triggerLightning();
+      if(this.lightningFlash>0){
+        this.lightningFlash-=dt;
+        if(this.lightning)this.lightning.intensity=Math.max(0,this.lightningFlash*95);
+        if(this.lightningFlash<=0){
+          this.lightning?.dispose();this.lightning=undefined;
+          this.lightningBolt?.dispose();this.lightningBolt=undefined;
+        }
+      }
     }
     const lightingBucket=Math.floor(this.elapsed/5);
     if(lightingBucket!==this.lightingBucket){this.lightingBucket=lightingBucket;this.updateLighting();}
@@ -796,12 +833,17 @@ export class GameWorld {
   private updateLighting(): void {
     const hour=this.dayTime;
     const daylight=Math.max(0,Math.sin(((hour-6)/12)*Math.PI));
-    this.sun.intensity=0.3+1.9*daylight;
+    this.sun.intensity=(0.3+1.9*daylight)*(this.weather==="storm"?0.58:1);
+    this.sun.position=this.player.position.add(new Vector3(60,100,-40));
     this.sun.direction=new Vector3(-0.35,-1,0.22+Math.cos(hour/24*Math.PI*2)*0.25);
     this.sun.diffuse=Color3.Lerp(new Color3(0.95,0.52,0.32),new Color3(1,0.91,0.77),daylight);
-    this.scene.fogColor=Color3.Lerp(new Color3(0.08,0.13,0.2),new Color3(0.55,0.67,0.73),daylight);
+    const nightColor=new Color3(0.045,0.075,0.12);
+    const dayColor=this.temperature<0?new Color3(0.58,0.68,0.76):new Color3(0.55,0.67,0.73);
+    this.scene.fogColor=Color3.Lerp(nightColor,dayColor,daylight);
     this.ambientLight.intensity=0.16+0.62*daylight;
-    this.scene.fogDensity=this.weather==="fog"?0.009:(this.weather==="storm"?0.0032:0.0014);
+    this.scene.fogDensity=this.weather==="fog"?0.009:(this.weather==="storm"?0.0045:(this.weather==="rain"?0.0026:0.0014));
+    if(this.weather==="cloudy")this.sun.intensity*=0.78;
+    this.sun.intensity*=Math.max(0.72,1-(this.temperature<0?0.08:0));
     this.skyMaterial.emissiveColor=Color3.Lerp(new Color3(0.025,0.05,0.1),new Color3(0.28,0.48,0.62),daylight);
   }
 
