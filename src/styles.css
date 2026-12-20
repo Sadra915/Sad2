@@ -61,3 +61,84 @@
   .interaction-hint{bottom:98px}
   .touch-controls{bottom:6px}
 }
+
+/* Gameplay-first HUD: map and system panels open only when requested. */
+.topbar{z-index:40}
+.icon-button{min-width:38px;min-height:38px;display:grid;place-items:center}
+.map-tools{display:flex;align-items:center;gap:8px}
+.map-card,.side-card{
+  z-index:18;
+  top:68px;
+  bottom:auto;
+  left:14px;
+  max-height:calc(100dvh - 84px);
+  overflow:auto;
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+}
+.map-card{width:248px}
+.side-card{width:258px}
+.map-card canvas{display:block;width:100%;height:auto}
+.mission-card{z-index:3;top:76px;right:14px;width:min(280px,calc(100vw - 300px));max-width:280px;padding:12px 14px}
+.toast{z-index:45}
+.menu-overlay{z-index:60}
+.activity-card,.journal-card{z-index:50}
+.dialogue-card{z-index:52}
+.minigame-card{z-index:55}
+.interaction-hint{z-index:35}
+#vignette{z-index:1;pointer-events:none;background:radial-gradient(ellipse at center,transparent 58%,rgba(2,8,14,.18) 100%)}
+@media(max-width:760px){
+  .topbar{top:8px;left:8px;right:8px;gap:8px}
+  .brand{gap:7px;min-width:0}
+  .brand-mark{width:32px;height:32px;flex:0 0 32px}
+  .brand strong{font-size:9px;letter-spacing:.5px}
+  .brand small{font-size:7px}
+  .top-actions{gap:4px}
+  .icon-button{width:32px;min-width:32px;height:32px;min-height:32px;border-radius:9px;font-size:14px}
+  .status-chip{height:28px;padding:0 7px;font-size:8px}
+  .status-chip:nth-child(2){display:none}
+  .mission-card{top:54px;right:8px;width:min(184px,calc(100vw - 210px));padding:8px 10px;border-radius:11px}
+  .mission-card h1{font-size:11px;margin:5px 0 3px}
+  .mission-card p{font-size:8px;line-height:1.55;margin-bottom:6px}
+  .mission-foot{font-size:7px;margin-top:6px}
+  .eyebrow{font-size:8px}
+  .map-card,.side-card{
+    top:50px;left:8px;right:auto;bottom:auto;
+    width:min(190px,calc(100vw - 16px));
+    max-height:calc(100dvh - 66px);
+    padding:9px;
+    border-radius:12px;
+  }
+  .map-card canvas{max-height:150px;object-fit:contain}
+  .map-actions button{font-size:8px;padding:5px 2px}
+  .side-card .panel-title{font-size:10px}
+  .select-row{font-size:9px}
+  .select-row select{font-size:9px;max-width:100px}
+  .range-row{font-size:8px;grid-template-columns:52px 1fr 28px}
+  .wide-button{font-size:9px;padding:8px}
+  .touch-controls{
+    display:flex;z-index:42;
+    left:10px;right:10px;
+    bottom:calc(10px + env(safe-area-inset-bottom,0px));
+  }
+  .move-pad button,.action-pad button{box-shadow:0 5px 15px rgba(0,0,0,.24)}
+  .move-pad button{width:44px;height:44px}
+  .action-pad button{width:58px;height:38px}
+  .interaction-hint{bottom:112px;font-size:9px}
+  .dialogue-card{bottom:112px;width:calc(100vw - 20px);padding:11px 13px}
+  .activity-card,.journal-card{top:auto;bottom:110px;left:8px;width:min(280px,calc(100vw - 16px))}
+  .minigame-card{top:50%;max-height:calc(100dvh - 150px);overflow:auto}
+}
+@media(max-width:390px){
+  .brand small{display:none}
+  .mission-card{width:170px}
+  .status-chip{display:none}
+  .map-card,.side-card{width:176px}
+}
+@media(max-height:600px) and (max-width:760px){
+  .mission-card p{display:none}
+  .map-card,.side-card{max-height:calc(100dvh - 54px);top:46px}
+  .dialogue-card{bottom:96px}
+  .interaction-hint{bottom:96px}
+  .touch-controls{bottom:5px}
+}
