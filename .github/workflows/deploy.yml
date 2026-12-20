@@ -1,17 +1,17 @@
-name: Deploy Campus Beyond Bell
+name: Build Campus Beyond Bell
 
 on:
   push:
+    branches: [main]
+  pull_request:
     branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: campus-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -23,24 +23,15 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - name: Install dependencies
         run: npm install
-      - name: Build game
+      - name: Type-check and bundle game
         run: npm run build
-      - name: Configure Pages
-        uses: actions/configure-pages@v5
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+      - name: Upload browser build
+        uses: actions/upload-artifact@v4
         with:
-          path: ./dist
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    needs: build
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+          name: campus-beyond-bell-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
