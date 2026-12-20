@@ -1106,7 +1106,7 @@ export class GameWorld {
       this.renderPipeline.chromaticAberration.aberrationAmount=18;
       this.renderPipeline.sharpenEnabled=true;
       this.renderPipeline.sharpen.edgeAmount=0.32;
-      this.renderPipeline.vignetteEnabled=true;
+      this.renderPipeline.imageProcessing.vignetteEnabled=true;
       this.scene.imageProcessingConfiguration.contrast=1.2;
       this.scene.imageProcessingConfiguration.exposure=1.12;
     }else if(mode==="balanced"){
@@ -1117,7 +1117,7 @@ export class GameWorld {
       this.renderPipeline.depthOfFieldEnabled=false;
       this.renderPipeline.chromaticAberrationEnabled=false;
       this.renderPipeline.sharpenEnabled=true;
-      this.renderPipeline.vignetteEnabled=true;
+      this.renderPipeline.imageProcessing.vignetteEnabled=true;
       this.scene.imageProcessingConfiguration.contrast=1.08;
       this.scene.imageProcessingConfiguration.exposure=1;
     }else if(mode==="performance"){
@@ -1127,7 +1127,7 @@ export class GameWorld {
       this.renderPipeline.depthOfFieldEnabled=false;
       this.renderPipeline.chromaticAberrationEnabled=false;
       this.renderPipeline.sharpenEnabled=false;
-      this.renderPipeline.vignetteEnabled=false;
+      this.renderPipeline.imageProcessing.vignetteEnabled=false;
       this.scene.imageProcessingConfiguration.contrast=1.02;
       this.scene.imageProcessingConfiguration.exposure=1;
     }else{
@@ -1138,7 +1138,7 @@ export class GameWorld {
       this.renderPipeline.depthOfFieldEnabled=false;
       this.renderPipeline.chromaticAberrationEnabled=false;
       this.renderPipeline.sharpenEnabled=true;
-      this.renderPipeline.vignetteEnabled=true;
+      this.renderPipeline.imageProcessing.vignetteEnabled=true;
       this.scene.imageProcessingConfiguration.contrast=1.12;
       this.scene.imageProcessingConfiguration.exposure=1.04;
     }
