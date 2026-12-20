@@ -4,18 +4,98 @@ import { StorySystem, type MiniGameType, type StoryEvent } from "./story";
 import { MiniGameHub } from "./minigames";
 import "./styles.css";
 
-const canvas = document.querySelector<HTMLCanvasElement>("#game-canvas");
-if (!canvas) throw new Error("Game canvas was not found.");
+declare global {
+  interface Window {
+    __CBB_GAME_READY__?: boolean;
+    __CBB_GAME_ERROR__?: string;
+    __CBB_GAME__?: {
+      playerPosition: () => { x: number; y: number; z: number };
+    };
+  }
+}
 
-const engine = new Engine(canvas, true, {
-  preserveDrawingBuffer: false,
-  stencil: true,
-  antialias: true,
-  adaptToDeviceRatio: true,
-  powerPreference: "high-performance"
+function showBootFailure(title: string, error: unknown): void {
+  const detail = error instanceof Error ? error.message : String(error);
+  window.__CBB_GAME_READY__ = false;
+  window.__CBB_GAME_ERROR__ = detail.slice(0, 700);
+
+  let panel = document.getElementById("boot-error");
+  if (!panel) {
+    panel = document.createElement("section");
+    panel.id = "boot-error";
+    panel.style.cssText = [
+      "position:fixed", "inset:0", "z-index:10000", "display:grid",
+      "place-content:center", "gap:14px", "padding:28px",
+      "background:radial-gradient(ellipse at 50% 35%,#18313e,#050b11 72%)",
+      "color:#edf7f8", "font:14px Tahoma,sans-serif", "text-align:center",
+      "direction:rtl"
+    ].join(";");
+    document.body.appendChild(panel);
+  }
+  panel.replaceChildren();
+  const heading = document.createElement("h2");
+  heading.textContent = title;
+  heading.style.cssText = "margin:0;font-size:20px";
+  const message = document.createElement("p");
+  message.textContent = detail ? "جزئیات فنی: " + detail : "مرورگر نتوانست بازی را اجرا کند.";
+  message.style.cssText = "max-width:560px;line-height:2;color:#b8cbd2;overflow-wrap:anywhere";
+  const retry = document.createElement("button");
+  retry.textContent = "تلاش دوباره";
+  retry.style.cssText = "justify-self:center;padding:12px 24px;border:0;border-radius:10px;background:#78d5d5;color:#092029;font-weight:800";
+  retry.addEventListener("click", () => window.location.reload());
+  panel.append(heading, message, retry);
+}
+
+const canvas = document.querySelector<HTMLCanvasElement>("#game-canvas");
+if (!canvas) {
+  showBootFailure("بوم سه‌بعدی بازی پیدا نشد.", "عنصر #game-canvas در صفحه وجود ندارد.");
+  throw new Error("Game canvas was not found.");
+}
+
+let engine: Engine;
+try {
+  engine = new Engine(canvas, true, {
+    preserveDrawingBuffer: false,
+    stencil: true,
+    antialias: true,
+    adaptToDeviceRatio: true,
+    powerPreference: "high-performance",
+    doNotHandleContextLost: false
+  });
+} catch (error) {
+  showBootFailure("موتور سه‌بعدی در این مرورگر راه‌اندازی نشد.", error);
+  throw error;
+}
+
+canvas.addEventListener("webglcontextlost", (event) => {
+  event.preventDefault();
+  showBootFailure("اتصال گرافیکی بازی قطع شد.", "مرورگر حافظه یا زمینهٔ گرافیکی را از دست داد. صفحه را دوباره بارگذاری کن.");
 });
-const world = new GameWorld(engine, canvas);
+canvas.addEventListener("webglcontextrestored", () => window.location.reload());
+
+window.addEventListener("unhandledrejection", (event) => {
+  console.error("Unhandled game startup rejection.", event.reason);
+  if (!window.__CBB_GAME_READY__) {
+    showBootFailure("بارگذاری بازی با خطا متوقف شد.", event.reason);
+  }
+});
+
+let world: GameWorld;
+try {
+  world = new GameWorld(engine, canvas);
+} catch (error) {
+  showBootFailure("ساخت دنیای سه‌بعدی ناموفق بود.", error);
+  engine.dispose();
+  throw error;
+}
 const story = new StorySystem();
+window.__CBB_GAME__ = {
+  playerPosition: () => ({
+    x: world.player.position.x,
+    y: world.player.position.y,
+    z: world.player.position.z
+  })
+};
 
 const byId = <T extends HTMLElement>(id: string): T => {
   const element = document.getElementById(id);
@@ -47,7 +127,8 @@ let toastTimer = 0;
 let uiTimer = 0;
 const pressed = new Set<string>();
 let currentWeather: WeatherType = "clear";
-let currentQuality: "high" | "ultra" | "balanced" | "performance" = "high";
+let currentQuality: "high" | "ultra" | "balanced" | "performance" =
+  window.matchMedia("(pointer: coarse)").matches ? "balanced" : "high";
 
 const input: MovementInput = {
   forward: false, back: false, left: false, right: false, jump: false, sprint: false
@@ -361,36 +442,45 @@ async function startGame(): Promise<void> {
   const loading=byId<HTMLElement>("loading-screen");
   try {
     await world.initialize();
+    world.setQuality(currentQuality);
     world.setWeather(currentWeather);
     loadProgress();
     world.onCaught=()=>showToast("مدیر ذاکری با چوبش راهت را بست! این بار آرام‌تر حرکت کن.");
     updateMission();
     updateHUD();
+    window.__CBB_GAME_READY__=true;
     loading.classList.add("done");
     window.setTimeout(()=>loading.remove(),650);
-    showToast(world.hasHavok()?"فیزیک Havok فعال شد.":"حالت فیزیک سازگار فعال شد.");
-    if(world.hasImportedModels()) showToast("مدل‌های واقعی میز و صندلی مدرسه بارگذاری شدند.");
+    showToast("دنیای بازی آماده است؛ با WASD یا کنترل لمسی حرکت کن.");
   } catch(error) {
     console.error("Could not initialize the game.",error);
-    loading.querySelector<HTMLElement>(".loading-subtitle")!.textContent="بارگذاری کامل نشد؛ صفحه را دوباره بارگذاری کن.";
+    showBootFailure("شروع CAMPUS BEYOND BELL ناموفق بود.",error);
   }
 }
 
 let previous=performance.now();
+let renderFailed=false;
 engine.runRenderLoop(()=>{
-  const now=performance.now();
-  const dt=(now-previous)/1000;
-  previous=now;
-  input.forward=pressed.has("w")||pressed.has("arrowup");
-  input.back=pressed.has("s")||pressed.has("arrowdown");
-  input.left=pressed.has("a")||pressed.has("arrowleft");
-  input.right=pressed.has("d")||pressed.has("arrowright");
-  input.jump=pressed.has(" ")||pressed.has("space");
-  input.sprint=pressed.has("shift");
-  world.update(dt,input);
-  uiTimer+=dt;
-  if(uiTimer>0.12){updateHUD();uiTimer=0;}
-  world.scene.render();
+  if(renderFailed) return;
+  try {
+    const now=performance.now();
+    const dt=(now-previous)/1000;
+    previous=now;
+    input.forward=pressed.has("w")||pressed.has("arrowup");
+    input.back=pressed.has("s")||pressed.has("arrowdown");
+    input.left=pressed.has("a")||pressed.has("arrowleft");
+    input.right=pressed.has("d")||pressed.has("arrowright");
+    input.jump=pressed.has(" ")||pressed.has("space");
+    input.sprint=pressed.has("shift");
+    world.update(dt,input);
+    uiTimer+=dt;
+    if(uiTimer>0.12){updateHUD();uiTimer=0;}
+    world.scene.render();
+  } catch(error) {
+    renderFailed=true;
+    console.error("The game render loop stopped.",error);
+    showBootFailure("اجرای دنیای بازی متوقف شد.",error);
+  }
 });
 window.addEventListener("resize",()=>engine.resize());
 void startGame();
