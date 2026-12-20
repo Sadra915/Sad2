@@ -101,7 +101,7 @@ export class RiggedCharacterSystem {
     const bone = rig.bones.get(key);
     const rest = rig.rest.get(key);
     if (!bone || !rest) return;
-    bone.rotation = rest.multiply(Quaternion.RotationAxis(axis, angle));
+    bone.setRotationQuaternion(rest.multiply(Quaternion.RotationAxis(axis, angle)), Space.LOCAL);
   }
 
   update(id: string, motion: CharacterMotion, time: number, weight = 1): void {
