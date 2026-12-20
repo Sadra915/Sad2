@@ -1,0 +1,22 @@
+{
+  "project": "Campus Beyond Bell",
+  "intakeDate": "2026-12-20",
+  "assets": [
+    {
+      "name": "School Chair 01",
+      "creator": "Ethan Place",
+      "source": "https://polyhaven.com/a/SchoolChair_01",
+      "license": "CC0 1.0",
+      "path": "public/assets/models/school-chair/SchoolChair_01.gltf",
+      "packaging": "glTF 2.0 with embedded geometry and JPEG PBR maps"
+    },
+    {
+      "name": "School Desk 01",
+      "creator": "Ethan Place",
+      "source": "https://polyhaven.com/a/SchoolDesk_01",
+      "license": "CC0 1.0",
+      "path": "public/assets/models/school-desk/SchoolDesk_01.gltf",
+      "packaging": "glTF 2.0 with embedded geometry and JPEG PBR maps"
+    }
+  ]
+}
