@@ -7,6 +7,7 @@ test("the 3D world starts and the player responds to keyboard movement", async (
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(
     () => (window as unknown as { __CBB_GAME_READY__?: boolean }).__CBB_GAME_READY__ === true,
+    null,
     { timeout: 45000 }
   );
   await expect(page.locator("#game-canvas")).toBeVisible();
@@ -40,6 +41,7 @@ test("mobile touch movement controls are visible", async ({ page }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(
     () => (window as unknown as { __CBB_GAME_READY__?: boolean }).__CBB_GAME_READY__ === true,
+    null,
     { timeout: 45000 }
   );
   await expect(page.locator(".touch-controls")).toBeVisible();
