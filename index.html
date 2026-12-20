@@ -36,8 +36,12 @@
         <canvas id="minimap" width="220" height="150"></canvas>
         <div class="map-actions">
           <button data-zone="school">مدرسه</button>
-          <button data-zone="town">شهر</button>
-          <button data-zone="park">پارک و رودخانه</button>
+          <button data-zone="town">بازار قدیمی</button>
+          <button data-zone="park">پارک</button>
+          <button data-zone="city">مرکز ملاکلا</button>
+          <button data-zone="residential">محله مسکونی</button>
+          <button data-zone="industrial">صنعتی</button>
+          <button data-zone="waterfront">ساحل رودخانه</button>
         </div>
       </section>
 
@@ -56,11 +60,14 @@
         <label class="select-row">کیفیت تصویر
           <select id="quality-select">
             <option value="high">بالا</option>
-            <option value="ultra">فوق‌العاده</option>
+            <option value="ultra">سینمایی Ultra</option>
             <option value="balanced">متعادل</option>
             <option value="performance">عملکرد</option>
           </select>
         </label>
+        <label class="range-row"><span>شدت بارش</span><input id="weather-intensity" type="range" min="0" max="100" value="72"/><b id="weather-intensity-value">72%</b></label>
+        <label class="range-row"><span>سرعت باد</span><input id="wind-speed" type="range" min="0" max="100" value="28"/><b id="wind-speed-value">28%</b></label>
+        <label class="range-row"><span>دما</span><input id="temperature" type="range" min="-10" max="35" value="14"/><b id="temperature-value">14°</b></label>
         <button class="wide-button" id="activities-toggle">🎮 فعالیت‌ها و مینی‌گیم‌ها</button>
         <button class="wide-button ghost" id="journal-button">📓 دفترچهٔ مأموریت</button>
       </section>
