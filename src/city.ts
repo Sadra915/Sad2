@@ -8,6 +8,10 @@ export type CityObstacle = { x:number; z:number; w:number; d:number };
 type MovingVehicle = { root:TransformNode; speed:number; axis:"x"|"z"; low:number; high:number; fixed:number };
 type WindTree = { root:TransformNode; phase:number; strength:number };
 
+function nextCityBuildFrame():Promise<void>{
+  return new Promise(resolve=>requestAnimationFrame(()=>resolve()));
+}
+
 export class MegaCityBuilder {
   private scene:Scene;
   private shadows:ShadowGenerator;
@@ -70,7 +74,7 @@ export class MegaCityBuilder {
     this.cityMeshes.push(plane);
   }
 
-  build(water?:WaterMaterial):void{
+  async build(water?:WaterMaterial):Promise<void>{
     const centerX=510,centerZ=-14;
     const block=64,street=15,pitch=block+street;
     const columns=9,rows=8;
@@ -109,6 +113,7 @@ export class MegaCityBuilder {
         this.box("lane-dash-ew",new Vector3(x,0.056,z),new Vector3(5.6,0.018,0.17),marking,false);
       }
     }
+    await nextCityBuildFrame();
 
     // One thin-instance window mesh renders thousands of windows in a small number of draw calls.
     const windows=MeshBuilder.CreateBox("city-windows-thin-instance-source",{size:1},this.scene);
@@ -136,6 +141,7 @@ export class MegaCityBuilder {
           }
           const path=MeshBuilder.CreateGround("park-cross-path-"+gx+"-"+gz,{width:block-13,height:2.6},this.scene);
           path.position.set(blockX,0.07,blockZ);path.material=parkPath;
+          await nextCityBuildFrame();
           continue;
         }
 
@@ -181,6 +187,7 @@ export class MegaCityBuilder {
           }
           buildingId++;
         }
+        await nextCityBuildFrame();
       }
     }
 
@@ -219,6 +226,7 @@ export class MegaCityBuilder {
     }
 
     // Street lights, signs, benches and trees give the city street scale.
+    await nextCityBuildFrame();
     for(let gx=0;gx<=columns;gx+=2){
       const x=left+gx*pitch;
       for(let gz=0;gz<=rows;gz+=2){
@@ -232,7 +240,9 @@ export class MegaCityBuilder {
       const z=top+28+Math.floor(i/9)*pitch;
       if(i%4===0)this.tree(x,z,0.8);
     }
+    await nextCityBuildFrame();
     this.buildTrafficVehicles();
+    await nextCityBuildFrame();
   }
 
   private tree(x:number,z:number,scale=1):void{
