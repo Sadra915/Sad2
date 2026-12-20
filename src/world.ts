@@ -1,7 +1,8 @@
 import {
   Scene, Vector2, Vector3, Color3, Color4, MeshBuilder, TransformNode, AbstractMesh,
   PBRMaterial, StandardMaterial, HemisphericLight, DirectionalLight, ShadowGenerator,
-  FollowCamera, ParticleSystem, DynamicTexture, Texture, SceneLoader, Mesh
+  FollowCamera, ParticleSystem, GPUParticleSystem, DynamicTexture, Texture, SceneLoader, Mesh,
+  DefaultRenderingPipeline, PointLight
 } from "@babylonjs/core";
 import { WaterMaterial } from "@babylonjs/materials/water/waterMaterial";
 import { HavokPlugin } from "@babylonjs/core/Physics/v2/Plugins/havokPlugin";
@@ -9,9 +10,11 @@ import { PhysicsAggregate } from "@babylonjs/core/Physics/v2/physicsAggregate";
 import { PhysicsShapeType } from "@babylonjs/core/Physics/v2/IPhysicsEnginePlugin";
 import HavokPhysics from "@babylonjs/havok";
 import "@babylonjs/loaders/glTF";
+import { RiggedCharacterSystem, type CharacterMotion } from "./characterRig";
+import { MegaCityBuilder, type CityObstacle } from "./city";
 
 export type WeatherType = "clear" | "cloudy" | "rain" | "storm" | "fog" | "snow";
-export type ZoneId = "school" | "town" | "park";
+export type ZoneId = "school" | "town" | "park" | "city" | "residential" | "industrial" | "waterfront";
 export interface MovementInput {
   forward: boolean; back: boolean; left: boolean; right: boolean;
   jump: boolean; sprint: boolean;
@@ -42,8 +45,15 @@ export class GameWorld {
   private groundMaterial: PBRMaterial;
   private roadMaterial: PBRMaterial;
   private waterMaterial?: WaterMaterial;
-  private weatherParticles?: ParticleSystem;
+  private weatherParticles?: ParticleSystem | GPUParticleSystem;
   private snowCover: Mesh;
+  private snowMaterial: PBRMaterial;
+  private snowCovers: Mesh[] = [];
+  private puddles: Mesh[] = [];
+  private puddleMaterial: PBRMaterial;
+  private renderPipeline: DefaultRenderingPipeline;
+  private riggedCharacters: RiggedCharacterSystem;
+  private city: MegaCityBuilder;
   private screwdriver: TransformNode;
   private stationTarget = new Vector3(125, 0, 10);
   private velocity = new Vector3(0, 0, 0);
@@ -52,6 +62,13 @@ export class GameWorld {
   private elapsed = 0;
   private dayTime = 9.1;
   private weather: WeatherType = "clear";
+  private weatherIntensity = 0.72;
+  private windSpeed = 2.8;
+  private windDirection = new Vector2(0.72, 0.34);
+  private temperature = 14;
+  private snowAccumulation = 0;
+  private thunderFlash = 0;
+  private nextLightning = 8;
   private physicsReady = false;
   private principalCaughtCooldown = 0;
   private screwdriverCollected = false;
@@ -82,7 +99,7 @@ export class GameWorld {
     this.shadowGenerator.bias = 0.0004;
     this.shadowGenerator.normalBias = 0.025;
 
-    const sky = MeshBuilder.CreateBox("sky-dome", { size: 650 }, this.scene);
+    const sky = MeshBuilder.CreateBox("sky-dome", { size: 4200 }, this.scene);
     this.skyMaterial = new StandardMaterial("sky-material", this.scene);
     this.skyMaterial.backFaceCulling = false;
     this.skyMaterial.disableLighting = true;
@@ -92,7 +109,7 @@ export class GameWorld {
 
     this.groundMaterial = this.makePBR("courtyard-stone", new Color3(0.34, 0.39, 0.4), 0.88);
     this.roadMaterial = this.makePBR("asphalt-wettable", new Color3(0.12, 0.15, 0.17), 0.93);
-    const ground = MeshBuilder.CreateGround("world-ground", { width: 360, height: 360, subdivisions: 4 }, this.scene);
+    const ground = MeshBuilder.CreateGround("world-ground", { width: 2200, height: 1650, subdivisions: 72 }, this.scene);
     ground.material = this.groundMaterial;
     ground.receiveShadows = true;
     this.shadowGenerator.addShadowCaster(ground);
@@ -107,16 +124,48 @@ export class GameWorld {
     this.camera.maxCameraSpeed = 35;
     this.camera.lowerRadiusLimit = 7;
     this.camera.upperRadiusLimit = 22;
-    this.camera.lockedTarget = this.scene.getMeshByName("player-head")!;
+    this.camera.maxZ = 2200;
+    const cameraAnchor = MeshBuilder.CreateSphere("player-camera-anchor", { diameter: 0.08 }, this.scene);
+    cameraAnchor.parent = this.player;
+    cameraAnchor.position.set(0, 1.65, 0);
+    cameraAnchor.isVisible = false;
+    cameraAnchor.isPickable = false;
+    this.camera.lockedTarget = cameraAnchor;
     this.scene.activeCamera = this.camera;
     this.camera.attachControl(true);
+    this.renderPipeline = new DefaultRenderingPipeline("campus-cinematic-pipeline", true, this.scene, [this.camera]);
+    this.renderPipeline.samples = 4;
+    this.renderPipeline.fxaaEnabled = true;
+    this.renderPipeline.bloomEnabled = true;
+    this.renderPipeline.bloomThreshold = 0.78;
+    this.renderPipeline.bloomWeight = 0.22;
+    this.renderPipeline.bloomKernel = 64;
+    this.renderPipeline.sharpenEnabled = true;
+    this.renderPipeline.sharpen.edgeAmount = 0.24;
+    this.renderPipeline.sharpen.colorAmount = 0.18;
+    this.renderPipeline.vignetteEnabled = true;
+    this.renderPipeline.vignetteWeight = 1.1;
+    this.renderPipeline.imageProcessingEnabled = true;
+    this.renderPipeline.imageProcessing.toneMappingEnabled = true;
+    this.renderPipeline.imageProcessing.exposure = 1.08;
+    this.renderPipeline.imageProcessing.contrast = 1.12;
 
     this.snowCover = MeshBuilder.CreateGround("snow-accumulation", { width: 92, height: 76 }, this.scene);
     this.snowCover.position.set(0, 0.035, 3);
-    const snowMaterial = this.makePBR("fresh-snow", new Color3(0.78, 0.86, 0.91), 0.92);
-    snowMaterial.alpha = 0.72;
-    snowMaterial.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHABLEND;
-    this.snowCover.material = snowMaterial;
+    this.snowMaterial = this.makePBR("fresh-snow", new Color3(0.82, 0.9, 0.96), 0.92);
+    this.snowMaterial.alpha = 0.18;
+    this.snowMaterial.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHABLEND;
+    this.snowCover.material = this.snowMaterial;
+    this.snowCovers.push(this.snowCover);
+    for(const [name,x,z,w,d] of [
+      ["town-snow-cover",121,9,92,72],
+      ["park-snow-cover",-120,3,92,76],
+      ["city-snow-cover",510,-14,155,145]
+    ] as Array<[string,number,number,number,number]>){
+      const cover=MeshBuilder.CreateGround(name,{width:w,height:d},this.scene);
+      cover.position.set(x,0.038,z);cover.material=this.snowMaterial;
+      cover.isVisible=false;cover.receiveShadows=true;this.snowCovers.push(cover);
+    }
     this.snowCover.isVisible = false;
     this.snowCover.receiveShadows = true;
 
@@ -129,11 +178,17 @@ export class GameWorld {
     this.createActors();
     this.createStreetProps();
     this.setupWater();
+    this.city = new MegaCityBuilder(this.scene, this.shadowGenerator, this.roadMaterial);
+    this.city.build(this.waterMaterial);
+    this.colliders.push(...this.city.obstacles);
+    this.riggedCharacters = new RiggedCharacterSystem(this.scene, this.shadowGenerator);
+    this.createWeatherDecals();
   }
 
   async initialize(): Promise<void> {
     await this.enableHavok();
     await this.loadSchoolAssets();
+    await this.loadRiggedCharacters();
     this.updateLighting();
   }
 
