@@ -87,7 +87,10 @@ export class GameWorld {
     this.engine = engine;
     this.canvas = canvas;
     this.scene = new Scene(engine);
-    this.scene.clearColor = new Color4(0.48, 0.65, 0.76, 1);
+    // Always retain a visible sky-colored clear frame even during shader fallback.
+    this.scene.clearColor = new Color4(0.36, 0.54, 0.66, 1);
+    this.scene.autoClear = true;
+    this.scene.autoClearDepthAndStencil = true;
     this.scene.fogMode = Scene.FOGMODE_EXP2;
     this.scene.fogDensity = 0.0014;
     this.scene.fogColor = new Color3(0.54, 0.67, 0.72);
@@ -125,14 +128,18 @@ export class GameWorld {
     this.player = this.makeCharacter("player", "دانش‌آموز", new Color3(0.12, 0.33, 0.52), new Color3(0.78, 0.58, 0.43), 0.82, false);
     this.player.position.set(0, 0, 24);
     this.camera = new FollowCamera("third-person-camera", new Vector3(0, 5, 14), this.scene);
-    this.camera.radius = 13;
-    this.camera.heightOffset = 4.3;
+    // A closer shoulder-height third-person camera keeps the student visible
+    // and avoids the distant, overhead framing of the old camera.
+    this.camera.radius = 8.2;
+    this.camera.heightOffset = 2.65;
     this.camera.rotationOffset = 180;
-    this.camera.cameraAcceleration = 0.055;
-    this.camera.maxCameraSpeed = 35;
-    this.camera.lowerRadiusLimit = 7;
-    this.camera.upperRadiusLimit = 22;
-    this.camera.maxZ = 2200;
+    this.camera.cameraAcceleration = 0.085;
+    this.camera.maxCameraSpeed = 28;
+    this.camera.lowerRadiusLimit = 6.2;
+    this.camera.upperRadiusLimit = 12.5;
+    this.camera.minZ = 0.1;
+    this.camera.maxZ = 1800;
+    this.camera.fov = 0.9;
     const cameraAnchor = MeshBuilder.CreateSphere("player-camera-anchor", { diameter: 0.08 }, this.scene);
     cameraAnchor.parent = this.player;
     cameraAnchor.position.set(0, 1.65, 0);
