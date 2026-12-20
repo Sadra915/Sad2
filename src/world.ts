@@ -1,7 +1,7 @@
 import {
   Scene, Vector2, Vector3, Color3, Color4, MeshBuilder, TransformNode, AbstractMesh,
   PBRMaterial, StandardMaterial, HemisphericLight, DirectionalLight, ShadowGenerator,
-  FollowCamera, ParticleSystem, GPUParticleSystem, DynamicTexture, Texture, SceneLoader, Mesh,
+  UniversalCamera, ParticleSystem, GPUParticleSystem, DynamicTexture, Texture, SceneLoader, Mesh,
   DefaultRenderingPipeline, PointLight
 } from "@babylonjs/core";
 import { WaterMaterial } from "@babylonjs/materials/water/waterMaterial";
@@ -32,7 +32,7 @@ type Rect = { x: number; z: number; w: number; d: number };
 export class GameWorld {
   readonly scene: Scene;
   readonly player: TransformNode;
-  readonly camera: FollowCamera;
+  readonly camera: UniversalCamera;
   readonly canvas: HTMLCanvasElement;
   readonly engine: import("@babylonjs/core").Engine;
   readonly actors = new Map<string, Actor>();
@@ -82,6 +82,12 @@ export class GameWorld {
   private lightningBolt?: Mesh;
   private lightningFlash = 0;
   private nextLightning = 8;
+  private cameraYawOffset = 0;
+  private cameraPitch = 0.22;
+  private cameraDistance = 9.4;
+  private cameraPointerId: number | null = null;
+  private lastCameraPointerX = 0;
+  private lastCameraPointerY = 0;
 
   constructor(engine: import("@babylonjs/core").Engine, canvas: HTMLCanvasElement) {
     this.engine = engine;
@@ -127,27 +133,20 @@ export class GameWorld {
 
     this.player = this.makeCharacter("player", "دانش‌آموز", new Color3(0.12, 0.33, 0.52), new Color3(0.78, 0.58, 0.43), 0.82, false);
     this.player.position.set(0, 0, 24);
-    this.camera = new FollowCamera("third-person-camera", new Vector3(0, 5, 14), this.scene);
-    // A closer shoulder-height third-person camera keeps the student visible
-    // and avoids the distant, overhead framing of the old camera.
-    this.camera.radius = 8.2;
-    this.camera.heightOffset = 2.65;
-    this.camera.rotationOffset = 180;
-    this.camera.cameraAcceleration = 0.085;
-    this.camera.maxCameraSpeed = 28;
-    this.camera.lowerRadiusLimit = 6.2;
-    this.camera.upperRadiusLimit = 12.5;
+    // Explicit third-person camera: its position is calculated behind the
+    // player every frame, so it never flips to the wrong side of the target.
+    this.camera = new UniversalCamera(
+      "third-person-camera",
+      new Vector3(0, 3.5, 14.6),
+      this.scene
+    );
+    this.camera.fov = 0.92;
     this.camera.minZ = 0.1;
     this.camera.maxZ = 1800;
-    this.camera.fov = 0.9;
-    const cameraAnchor = MeshBuilder.CreateSphere("player-camera-anchor", { diameter: 0.08 }, this.scene);
-    cameraAnchor.parent = this.player;
-    cameraAnchor.position.set(0, 1.65, 0);
-    cameraAnchor.isVisible = false;
-    cameraAnchor.isPickable = false;
-    this.camera.lockedTarget = cameraAnchor;
+    this.camera.inertia = 0.08;
+    this.camera.setTarget(new Vector3(0, 1.35, 24));
     this.scene.activeCamera = this.camera;
-    this.camera.attachControl(true);
+    this.bindCameraOrbit();
     this.renderPipeline = new DefaultRenderingPipeline("campus-cinematic-pipeline", true, this.scene, [this.camera]);
     this.renderPipeline.samples = compactDevice ? 1 : 2;
     this.renderPipeline.fxaaEnabled = true;
@@ -237,6 +236,49 @@ export class GameWorld {
     // Yield to the browser so the first frame and controls become available
     // before heavier WASM / glTF work finishes.
     await new Promise<void>(resolve => window.setTimeout(resolve, 80));
+  }
+
+  private bindCameraOrbit(): void {
+    this.canvas.addEventListener("contextmenu", event => event.preventDefault());
+    this.canvas.addEventListener("pointerdown", event => {
+      if (event.pointerType === "mouse" && event.button !== 2) return;
+      this.cameraPointerId = event.pointerId;
+      this.lastCameraPointerX = event.clientX;
+      this.lastCameraPointerY = event.clientY;
+      try { this.canvas.setPointerCapture(event.pointerId); } catch { /* capture is optional */ }
+    });
+    this.canvas.addEventListener("pointermove", event => {
+      if (this.cameraPointerId !== event.pointerId) return;
+      const dx = event.clientX - this.lastCameraPointerX;
+      const dy = event.clientY - this.lastCameraPointerY;
+      this.lastCameraPointerX = event.clientX;
+      this.lastCameraPointerY = event.clientY;
+      this.cameraYawOffset -= dx * 0.006;
+      this.cameraPitch = Math.max(0.12, Math.min(0.58, this.cameraPitch + dy * 0.003));
+    });
+    const release = (event: PointerEvent) => {
+      if (this.cameraPointerId === event.pointerId) this.cameraPointerId = null;
+    };
+    this.canvas.addEventListener("pointerup", release);
+    this.canvas.addEventListener("pointercancel", release);
+    this.canvas.addEventListener("lostpointercapture", release);
+    this.canvas.addEventListener("wheel", event => {
+      this.cameraDistance = Math.max(6.5, Math.min(13, this.cameraDistance + event.deltaY * 0.008));
+    }, { passive: true });
+  }
+
+  private updateThirdPersonCamera(dt: number): void {
+    const target = this.player.position.add(new Vector3(0, 1.34, 0));
+    const yaw = this.player.rotation.y + Math.PI + this.cameraYawOffset;
+    const horizontalDistance = this.cameraDistance * Math.cos(this.cameraPitch);
+    const desiredPosition = new Vector3(
+      target.x + Math.sin(yaw) * horizontalDistance,
+      target.y + 0.45 + this.cameraDistance * Math.sin(this.cameraPitch),
+      target.z + Math.cos(yaw) * horizontalDistance
+    );
+    const blend = Math.min(1, Math.max(0, dt) * 7.5);
+    this.camera.position.copyFrom(Vector3.Lerp(this.camera.position, desiredPosition, blend));
+    this.camera.setTarget(target);
   }
 
   private makePBR(name: string, color: Color3, roughness = 0.8, metallic = 0): PBRMaterial {
@@ -848,6 +890,7 @@ export class GameWorld {
     this.player.position.x=Math.max(-1000,Math.min(1000,this.player.position.x));
     this.player.position.z=Math.max(-760,Math.min(760,this.player.position.z));
     if(magnitude>0.08) this.player.rotation.y=Math.atan2(this.velocity.x,this.velocity.z);
+    this.updateThirdPersonCamera(dt);
 
     const principal=this.actors.get("zakeri");
     let principalDistance=999;
