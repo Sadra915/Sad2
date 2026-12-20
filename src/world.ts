@@ -8,6 +8,7 @@ import { WaterMaterial } from "@babylonjs/materials/water/waterMaterial";
 import { HavokPlugin } from "@babylonjs/core/Physics/v2/Plugins/havokPlugin";
 import { PhysicsAggregate } from "@babylonjs/core/Physics/v2/physicsAggregate";
 import { PhysicsShapeType } from "@babylonjs/core/Physics/v2/IPhysicsEnginePlugin";
+import { PhysicsCharacterController } from "@babylonjs/core/Physics/v2/characterController";
 import HavokPhysics from "@babylonjs/havok";
 import "@babylonjs/loaders/glTF";
 import { RiggedCharacterSystem, type CharacterMotion } from "./characterRig";
@@ -70,6 +71,7 @@ export class GameWorld {
   private thunderFlash = 0;
   private nextLightning = 8;
   private physicsReady = false;
+  private characterController?: PhysicsCharacterController;
   private principalCaughtCooldown = 0;
   private screwdriverCollected = false;
   private lightingBucket = -1;
@@ -194,7 +196,6 @@ export class GameWorld {
     await this.enableHavok();
     await this.loadSchoolAssets();
     await this.loadRiggedCharacters();
-    this.createWeatherDecals();
     this.updateLighting();
   }
 
@@ -577,15 +578,63 @@ export class GameWorld {
       const havok = await HavokPhysics();
       const plugin = new HavokPlugin(true, havok);
       this.scene.enablePhysics(new Vector3(0,-9.81,0),plugin);
+
       const ground=this.scene.getMeshByName("world-ground");
-      if(ground) new PhysicsAggregate(ground,PhysicsShapeType.BOX,{mass:0,restitution:0.05,friction:0.9},this.scene);
+      if(ground) new PhysicsAggregate(ground,PhysicsShapeType.BOX,{mass:0,restitution:0.02,friction:0.94},this.scene);
+
+      const staticNames = (name:string) =>
+        name === "school-main-building" ||
+        name === "technology-wing" ||
+        name === "classroom-back-wall" ||
+        name === "classroom-side-left" ||
+        name === "classroom-side-right" ||
+        name === "classroom-roof" ||
+        name.startsWith("city-building-") ||
+        name.startsWith("town-building-") ||
+        name.startsWith("entry-portal");
+      for(const mesh of this.scene.meshes){
+        if(mesh instanceof Mesh && staticNames(mesh.name)){
+          new PhysicsAggregate(mesh,PhysicsShapeType.BOX,{mass:0,restitution:0.02,friction:0.92},this.scene);
+        }
+      }
+
       const crate=this.scene.getMeshByName("movable-physics-crate");
       if(crate) new PhysicsAggregate(crate,PhysicsShapeType.BOX,{mass:18,restitution:0.12,friction:0.78},this.scene);
       const ball=this.scene.getMeshByName("school-volleyball");
       if(ball) new PhysicsAggregate(ball,PhysicsShapeType.SPHERE,{mass:0.45,restitution:0.72,friction:0.28},this.scene);
+
+      const physicsBalls = [
+        {name:"city-football",position:new Vector3(12,1.8,43),diameter:0.42,mass:0.42,restitution:0.72},
+        {name:"workshop-bearing",position:new Vector3(22,1.3,-4),diameter:0.24,mass:0.18,restitution:0.32},
+        {name:"courtyard-basketball",position:new Vector3(-8,1.8,52),diameter:0.62,mass:0.62,restitution:0.78}
+      ];
+      for(const item of physicsBalls){
+        const ballMesh=MeshBuilder.CreateSphere(item.name,{diameter:item.diameter,segments:18},this.scene);
+        ballMesh.position.copyFrom(item.position);
+        ballMesh.material=this.makePBR(item.name+"-material",new Color3(0.7,0.32,0.12),0.42,0.02);
+        this.shadowGenerator.addShadowCaster(ballMesh);
+        new PhysicsAggregate(ballMesh,PhysicsShapeType.SPHERE,{mass:item.mass,restitution:item.restitution,friction:0.3},this.scene);
+      }
+
+      this.characterController = new PhysicsCharacterController(
+        this.player.position.add(new Vector3(0,0.9,0)),
+        {capsuleHeight:1.8,capsuleRadius:0.36},
+        this.scene
+      );
+      this.characterController.maxSlopeCosine=Math.cos(48*Math.PI/180);
+      this.characterController.maxStepHeight=0.36;
+      this.characterController.keepDistance=0.025;
+      this.characterController.onTriggerCollisionObservable.add((event)=>{
+        const name=event.collider?.transformNode?.name ?? "world";
+        if(name.startsWith("city-building-")||name==="school-main-building"||name==="technology-wing"){
+          this.velocity.scaleInPlace(0.28);
+        }
+      });
       this.physicsReady=true;
     } catch (error) {
       console.warn("Havok unavailable; using the built-in kinematic fallback.",error);
+      this.characterController?.dispose();
+      this.characterController=undefined;
       this.physicsReady=false;
     }
   }
@@ -725,27 +774,34 @@ export class GameWorld {
       this.grounded=false;
     }
     this.verticalVelocity-=22.5*dt;
-    this.player.position.x+=this.velocity.x*dt;
-    this.player.position.z+=this.velocity.z*dt;
-    for(const obstacle of this.colliders){
-      const halfW=obstacle.w/2+0.48;
-      const halfD=obstacle.d/2+0.48;
-      const insideX=Math.abs(this.player.position.x-obstacle.x)<halfW;
-      const insideZ=Math.abs(this.player.position.z-obstacle.z)<halfD;
-      if(insideX&&insideZ){
-        const prevInsideX=Math.abs(previousX-obstacle.x)<halfW;
-        const prevInsideZ=Math.abs(previousZ-obstacle.z)<halfD;
-        if(!prevInsideX) this.player.position.x=previousX;
-        else if(!prevInsideZ) this.player.position.z=previousZ;
-        else {
-          const pushX=halfW-Math.abs(this.player.position.x-obstacle.x);
-          const pushZ=halfD-Math.abs(this.player.position.z-obstacle.z);
-          if(pushX<pushZ) this.player.position.x=obstacle.x+Math.sign(this.player.position.x-obstacle.x||1)*halfW;
-          else this.player.position.z=obstacle.z+Math.sign(this.player.position.z-obstacle.z||1)*halfD;
+    const displacement=new Vector3(this.velocity.x*dt,this.verticalVelocity*dt,this.velocity.z*dt);
+    if(this.characterController){
+      this.characterController.moveWithCollisions(displacement);
+      const resolved=this.characterController.getPosition();
+      this.player.position.set(resolved.x,resolved.y-0.9,resolved.z);
+    }else{
+      this.player.position.x+=displacement.x;
+      this.player.position.z+=displacement.z;
+      for(const obstacle of this.colliders){
+        const halfW=obstacle.w/2+0.48;
+        const halfD=obstacle.d/2+0.48;
+        const insideX=Math.abs(this.player.position.x-obstacle.x)<halfW;
+        const insideZ=Math.abs(this.player.position.z-obstacle.z)<halfD;
+        if(insideX&&insideZ){
+          const prevInsideX=Math.abs(previousX-obstacle.x)<halfW;
+          const prevInsideZ=Math.abs(previousZ-obstacle.z)<halfD;
+          if(!prevInsideX) this.player.position.x=previousX;
+          else if(!prevInsideZ) this.player.position.z=previousZ;
+          else {
+            const pushX=halfW-Math.abs(this.player.position.x-obstacle.x);
+            const pushZ=halfD-Math.abs(this.player.position.z-obstacle.z);
+            if(pushX<pushZ) this.player.position.x=obstacle.x+Math.sign(this.player.position.x-obstacle.x||1)*halfW;
+            else this.player.position.z=obstacle.z+Math.sign(this.player.position.z-obstacle.z||1)*halfD;
+          }
         }
       }
+      this.player.position.y+=displacement.y;
     }
-    this.player.position.y+=this.verticalVelocity*dt;
     if(this.player.position.y<=0){
       this.player.position.y=0;
       this.verticalVelocity=0;
@@ -915,7 +971,9 @@ export class GameWorld {
       park:new Vector3(-120,0,26)
     };
     this.player.position.copyFrom(positions[zone]);
+    this.characterController?.setPosition(this.player.position.add(new Vector3(0,0.9,0)));
     this.velocity.set(0,0,0);
+    this.verticalVelocity=0;
   }
 
   getZone(): ZoneId {
