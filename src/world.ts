@@ -108,6 +108,7 @@ export class GameWorld {
     this.camera.lowerRadiusLimit = 7;
     this.camera.upperRadiusLimit = 22;
     this.camera.lockedTarget = this.player;
+    this.scene.activeCamera = this.camera;
     this.camera.attachControl(canvas, true);
 
     this.snowCover = MeshBuilder.CreateGround("snow-accumulation", { width: 92, height: 76 }, this.scene);
