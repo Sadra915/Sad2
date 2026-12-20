@@ -19,6 +19,8 @@
         <div class="top-actions">
           <div class="status-chip"><i class="pulse"></i><span id="weather-label">هوای صاف</span></div>
           <div class="status-chip"><span id="clock-label">۰۹:۰۰</span></div>
+          <button class="icon-button" id="map-toggle-button" aria-label="نمایش نقشه" title="نقشه">⌖</button>
+          <button class="icon-button" id="systems-toggle-button" aria-label="تنظیمات بازی" title="تنظیمات">⚙</button>
           <button class="icon-button" id="menu-button" aria-label="باز کردن منو">☰</button>
         </div>
       </header>
@@ -31,8 +33,8 @@
         <div class="mission-foot"><span id="mission-step">فصل ۱ · بخش ۱</span><span id="zone-label">محوطه مدرسه</span></div>
       </section>
 
-      <section class="map-card glass">
-        <div class="map-head"><span>نقشهٔ منطقه</span><span class="live-dot">LIVE</span></div>
+      <section class="map-card glass hidden" id="map-panel">
+        <div class="map-head"><span>نقشهٔ منطقه</span><div class="map-tools"><span class="live-dot">LIVE</span><button class="close-button" data-close="map-panel" aria-label="بستن نقشه">×</button></div></div>
         <canvas id="minimap" width="220" height="150"></canvas>
         <div class="map-actions">
           <button data-zone="school">مدرسه</button>
@@ -45,8 +47,8 @@
         </div>
       </section>
 
-      <section class="side-card glass" id="quick-panel">
-        <div class="panel-title"><span>سامانهٔ بازی</span><span class="panel-kicker">SYSTEMS</span></div>
+      <section class="side-card glass hidden" id="quick-panel">
+        <div class="panel-title"><span>سامانهٔ بازی</span><button class="close-button" data-close="quick-panel" aria-label="بستن تنظیمات">×</button></div>
         <label class="select-row">آب‌وهوا
           <select id="weather-select">
             <option value="clear">صاف</option>
