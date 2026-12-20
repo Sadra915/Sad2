@@ -100,7 +100,8 @@ export class GameWorld {
     this.sun = new DirectionalLight("late-morning-sun", new Vector3(-0.45, -1, 0.34), this.scene);
     this.sun.position = new Vector3(60, 100, -40);
     this.sun.intensity = 2.0;
-    this.shadowGenerator = new ShadowGenerator(2048, this.sun);
+    const compactDevice = window.matchMedia("(pointer: coarse)").matches;
+    this.shadowGenerator = new ShadowGenerator(compactDevice ? 1024 : 2048, this.sun);
     this.shadowGenerator.useBlurExponentialShadowMap = true;
     this.shadowGenerator.blurKernel = 28;
     this.shadowGenerator.bias = 0.0004;
@@ -141,7 +142,7 @@ export class GameWorld {
     this.scene.activeCamera = this.camera;
     this.camera.attachControl(true);
     this.renderPipeline = new DefaultRenderingPipeline("campus-cinematic-pipeline", true, this.scene, [this.camera]);
-    this.renderPipeline.samples = 4;
+    this.renderPipeline.samples = compactDevice ? 1 : 2;
     this.renderPipeline.fxaaEnabled = true;
     this.renderPipeline.bloomEnabled = true;
     this.renderPipeline.bloomThreshold = 0.78;
@@ -193,10 +194,25 @@ export class GameWorld {
   }
 
   async initialize(): Promise<void> {
-    await this.enableHavok();
-    await this.loadSchoolAssets();
-    await this.loadRiggedCharacters();
+    // The procedural world is already built by the constructor. Physics and
+    // imported models are enhancements, not prerequisites for entering play.
     this.updateLighting();
+
+    const optionalSystems = [
+      this.enableHavok(),
+      this.loadSchoolAssets(),
+      this.loadRiggedCharacters()
+    ];
+    void Promise.allSettled(optionalSystems).then(results => {
+      const rejected = results.filter(result => result.status === "rejected");
+      if (rejected.length) {
+        console.warn("Some optional world systems did not load.", rejected);
+      }
+    });
+
+    // Yield to the browser so the first frame and controls become available
+    // before heavier WASM / glTF work finishes.
+    await new Promise<void>(resolve => window.setTimeout(resolve, 80));
   }
 
   private makePBR(name: string, color: Color3, roughness = 0.8, metallic = 0): PBRMaterial {
