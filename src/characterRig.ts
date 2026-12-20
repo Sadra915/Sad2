@@ -51,7 +51,7 @@ export class RiggedCharacterSystem {
   ): Promise<void> {
     try {
       const url = await this.getModelUrl();
-      const imported = await SceneLoader.ImportMeshAsync("", "", url, this.scene);
+      const imported = await SceneLoader.ImportMeshAsync("", "", url, this.scene, undefined, ".glb");
       const skeleton = imported.skeletons[0];
       if (!skeleton) throw new Error("The Quaternius character has no humanoid skeleton.");
 
