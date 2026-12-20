@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <meta name="theme-color" content="#09131d" />
+    <meta name="description" content="Campus Beyond Bell — یک ماجراجویی سه‌بعدی داستانی در دنیای مدرسه و شهر." />
+    <title>Campus Beyond Bell | فراتر از زنگ</title>
+  </head>
+  <body>
+    <main id="game-shell">
+      <canvas id="game-canvas" aria-label="دنیای سه بعدی بازی"></canvas>
+      <div id="vignette"></div>
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark">CB</div>
+          <div><strong>CAMPUS <span>BEYOND BELL</span></strong><small>فراتر از زنگ · فصل اول: آخرین روزها</small></div>
+        </div>
+        <div class="top-actions">
+          <div class="status-chip"><i class="pulse"></i><span id="weather-label">هوای صاف</span></div>
+          <div class="status-chip"><span id="clock-label">۰۹:۰۰</span></div>
+          <button class="icon-button" id="menu-button" aria-label="باز کردن منو">☰</button>
+        </div>
+      </header>
+
+      <section class="mission-card glass">
+        <div class="eyebrow"><span class="eyebrow-dot"></span> مأموریت فعال</div>
+        <h1 id="mission-title">به مدرسه خوش آمدی</h1>
+        <p id="mission-description">برای شروع ماجرا به محوطه مدرسه برو و با دبیرها آشنا شو.</p>
+        <div class="mission-progress"><span id="mission-progress-fill"></span></div>
+        <div class="mission-foot"><span id="mission-step">فصل ۱ · بخش ۱</span><span id="zone-label">محوطه مدرسه</span></div>
+      </section>
+
+      <section class="map-card glass">
+        <div class="map-head"><span>نقشهٔ منطقه</span><span class="live-dot">LIVE</span></div>
+        <canvas id="minimap" width="220" height="150"></canvas>
+        <div class="map-actions">
+          <button data-zone="school">مدرسه</button>
+          <button data-zone="town">شهر</button>
+          <button data-zone="park">پارک و رودخانه</button>
+        </div>
+      </section>
+
+      <section class="side-card glass" id="quick-panel">
+        <div class="panel-title"><span>سامانهٔ بازی</span><span class="panel-kicker">SYSTEMS</span></div>
+        <label class="select-row">آب‌وهوا
+          <select id="weather-select">
+            <option value="clear">صاف</option>
+            <option value="cloudy">ابری</option>
+            <option value="rain">باران</option>
+            <option value="storm">طوفان</option>
+            <option value="fog">مه</option>
+            <option value="snow">برف</option>
+          </select>
+        </label>
+        <label class="select-row">کیفیت تصویر
+          <select id="quality-select">
+            <option value="high">بالا</option>
+            <option value="ultra">فوق‌العاده</option>
+            <option value="balanced">متعادل</option>
+            <option value="performance">عملکرد</option>
+          </select>
+        </label>
+        <button class="wide-button" id="activities-toggle">🎮 فعالیت‌ها و مینی‌گیم‌ها</button>
+        <button class="wide-button ghost" id="journal-button">📓 دفترچهٔ مأموریت</button>
+      </section>
+
+      <section class="activity-card glass hidden" id="activities-panel">
+        <div class="panel-title"><span>مینی‌گیم‌ها</span><button class="close-button" data-close="activities-panel">×</button></div>
+        <div class="activity-grid">
+          <button data-mini="math"><b>∑</b><span>چالش ریاضی</span></button>
+          <button data-mini="robotics"><b>⚙</b><span>کارگاه رباتیک</span></button>
+          <button data-mini="writing"><b>✎</b><span>مسابقه نگارش</span></button>
+          <button data-mini="volleyball"><b>🏐</b><span>والیبال</span></button>
+          <button data-mini="football"><b>⚽</b><span>ضربه پنالتی</span></button>
+          <button data-mini="basketball"><b>🏀</b><span>پرتاب بسکتبال</span></button>
+        </div>
+      </section>
+
+      <section class="journal-card glass hidden" id="journal-panel">
+        <div class="panel-title"><span>دفترچهٔ دانش‌آموز</span><button class="close-button" data-close="journal-panel">×</button></div>
+        <h3>یادداشت‌های امروز</h3>
+        <p id="journal-text">بعضی روزها از همان زنگ اول معلوم است که قرار نیست عادی تمام شوند...</p>
+        <div class="journal-list" id="journal-list"></div>
+      </section>
+
+      <section class="dialogue-card glass hidden" id="dialogue-panel">
+        <div class="dialogue-top"><span id="dialogue-role">گفت‌وگو</span><span class="dialogue-line"></span><button class="close-button" data-close="dialogue-panel">×</button></div>
+        <h2 id="dialogue-title"></h2>
+        <p id="dialogue-text"></p>
+        <button class="dialogue-continue" id="dialogue-continue">ادامه <span>←</span></button>
+      </section>
+
+      <section class="minigame-card glass hidden" id="minigame-panel"></section>
+
+      <div class="interaction-hint hidden" id="interaction-hint"><kbd>E</kbd><span>تعامل</span><b id="interaction-name"></b></div>
+      <div class="toast" id="toast"></div>
+
+      <div class="touch-controls" id="touch-controls">
+        <div class="move-pad">
+          <button data-move="forward" aria-label="حرکت به جلو">▲</button>
+          <div><button data-move="left" aria-label="حرکت چپ">◀</button><button data-move="back" aria-label="حرکت عقب">▼</button><button data-move="right" aria-label="حرکت راست">▶</button></div>
+        </div>
+        <div class="action-pad">
+          <button data-action="jump">پرش</button>
+          <button data-action="sprint">دویدن</button>
+          <button data-action="interact" class="interact-touch">تعامل</button>
+        </div>
+      </div>
+
+      <div class="loading-screen" id="loading-screen">
+        <div class="loader-logo">CB</div>
+        <div class="loading-title">CAMPUS BEYOND BELL</div>
+        <div class="loading-subtitle">در حال بارگذاری دنیای مدرسه...</div>
+        <div class="loading-track"><span></span></div>
+        <small>Babylon.js · PBR · Dynamic Weather</small>
+      </div>
+
+      <div class="menu-overlay hidden" id="menu-overlay">
+        <div class="menu-window glass">
+          <button class="close-button menu-close" data-close="menu-overlay">×</button>
+          <div class="eyebrow">CAMPUS SYSTEM</div>
+          <h2>تنظیمات بازی</h2>
+          <p>نسخهٔ اولیهٔ قابل‌بازی · پیشرفت به‌صورت محلی ذخیره می‌شود.</p>
+          <button id="resume-button" class="wide-button">ادامهٔ بازی</button>
+          <button id="save-button" class="wide-button ghost">ذخیرهٔ پیشرفت</button>
+          <div class="menu-note">مدل‌های مدرسه از Poly Haven · CC0</div>
+        </div>
+      </div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
