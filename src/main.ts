@@ -129,8 +129,7 @@ let toastTimer = 0;
 let uiTimer = 0;
 const pressed = new Set<string>();
 let currentWeather: WeatherType = "clear";
-let currentQuality: "high" | "ultra" | "balanced" | "performance" =
-  window.matchMedia("(pointer: coarse)").matches ? "balanced" : "high";
+let currentQuality: "high" | "ultra" | "balanced" | "performance" = "balanced";
 
 const input: MovementInput = {
   forward: false, back: false, left: false, right: false, jump: false, sprint: false
@@ -396,8 +395,23 @@ document.querySelectorAll<HTMLButtonElement>("[data-action]").forEach(button=>{
   button.addEventListener("pointerleave",release);
 });
 
+const mapPanel = byId<HTMLElement>("map-panel");
+const systemsPanel = byId<HTMLElement>("quick-panel");
+
+byId<HTMLButtonElement>("map-toggle-button").addEventListener("click",()=>{
+  systemsPanel.classList.add("hidden");
+  mapPanel.classList.toggle("hidden");
+});
+byId<HTMLButtonElement>("systems-toggle-button").addEventListener("click",()=>{
+  mapPanel.classList.add("hidden");
+  systemsPanel.classList.toggle("hidden");
+});
+
 document.querySelectorAll<HTMLButtonElement>("[data-zone]").forEach(button=>{
-  button.addEventListener("click",()=>setZone(button.dataset.zone as ZoneId));
+  button.addEventListener("click",()=>{
+    setZone(button.dataset.zone as ZoneId);
+    mapPanel.classList.add("hidden");
+  });
 });
 document.querySelectorAll<HTMLButtonElement>("[data-mini]").forEach(button=>{
   button.addEventListener("click",()=>minigames.start(button.dataset.mini as MiniGameType));
@@ -445,6 +459,7 @@ async function startGame(): Promise<void> {
   try {
     await world.initialize();
     world.setQuality(currentQuality);
+    byId<HTMLSelectElement>("quality-select").value=currentQuality;
     world.setWeather(currentWeather);
     loadProgress();
     world.onCaught=()=>showToast("مدیر ذاکری با چوبش راهت را بست! این بار آرام‌تر حرکت کن.");
