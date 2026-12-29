@@ -1,0 +1,73 @@
+name: Game HTTPS Connection Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      authorized:
+        description: "I confirm this test is for my own CAMPUS BEYOND BELL site"
+        required: true
+        type: boolean
+        default: false
+      total_requests:
+        description: "Total requests (1-50)"
+        required: true
+        type: number
+        default: 20
+      concurrency:
+        description: "Maximum simultaneous requests/connections (1-10)"
+        required: true
+        type: number
+        default: 5
+      hold_seconds:
+        description: "Hold each response connection open (1-5 seconds)"
+        required: true
+        type: number
+        default: 5
+      start_interval_ms:
+        description: "Minimum gap between request starts (0-1000 ms)"
+        required: true
+        type: number
+        default: 100
+      timeout_ms:
+        description: "Request timeout (500-10000 ms)"
+        required: true
+        type: number
+        default: 5000
+
+permissions:
+  contents: read
+
+concurrency:
+  group: campus-beyond-bell-connection-test
+  cancel-in-progress: false
+
+jobs:
+  connection-test:
+    if: inputs.authorized == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Run bounded HTTPS connection test
+        env:
+          TOTAL_REQUESTS: ${{ inputs.total_requests }}
+          CONCURRENCY: ${{ inputs.concurrency }}
+          HOLD_SECONDS: ${{ inputs.hold_seconds }}
+          START_INTERVAL_MS: ${{ inputs.start_interval_ms }}
+          TIMEOUT_MS: ${{ inputs.timeout_ms }}
+        run: node tools/connection-test.mjs
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: game-connection-test-report
+          path: |
+            game-connection-report.json
+            game-connection-report.csv
+          if-no-files-found: ignore
+          retention-days: 7
